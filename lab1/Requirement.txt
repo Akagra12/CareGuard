@@ -1,0 +1,120 @@
+# CSET343 - AI in Healthcare
+## Lab Experiment 1
+
+## Requirements
+
+The objective of this experiment is to implement programs for reading different types of healthcare data in different formats, including tabular, textual, image, signal, and medical data.
+
+### 1. Environment Setup
+
+Install and use the following Python libraries:
+
+- Pandas
+- NumPy
+- Matplotlib
+- Scikit-learn
+- WFDB
+- Seaborn (optional)
+
+---
+
+### 2. Tabular and Medical Data
+
+Use the **UCI Cleveland Heart Disease Dataset**.
+
+The following tasks are required:
+
+- Load the Cleveland Heart Disease dataset.
+- Inspect the dataset schema and structure.
+- Check and handle missing values.
+- Handle categorical and numerical features where required.
+- Convert the target variable into binary classification:
+  - `0` → No disease
+  - `1+` → Disease
+- Perform basic Exploratory Data Analysis (EDA).
+- Analyze feature distributions.
+- Analyze correlations between features.
+- Visualize correlations using a heatmap.
+- Split the dataset into training and testing data.
+- Train a baseline Logistic Regression classifier.
+- Make predictions on the test data.
+- Evaluate the model using:
+  - Accuracy
+  - ROC AUC
+  - Confusion Matrix
+
+---
+
+### 3. Signal Data - ECG
+
+Use the **MIT-BIH Arrhythmia Database**.
+
+The following tasks are required:
+
+- Install and use the `wfdb` library.
+- Load a sample ECG record, such as record `100`.
+- Read the ECG signal.
+- Read the ECG annotations.
+- Plot a segment of the ECG waveform.
+- Display beat annotations on the ECG waveform.
+- Calculate basic heart-rate or beat-interval statistics.
+
+---
+
+### 4. Textual Data
+
+Use a synthetic or small sample clinical note.
+
+The following tasks are required:
+
+- Create or load a clinical note.
+- Read the textual data.
+- Perform tokenization.
+- Calculate word frequency.
+- Extract important/key medical terms.
+
+---
+
+### 5. Image Data
+
+The image demonstration is an **optional placeholder** in the implementation plan.
+
+If implemented:
+
+- Use a publicly available medical image or synthetic image.
+- Load the image using Pillow.
+- Display the image.
+- Resize the image.
+- Extract image metadata where possible.
+
+---
+
+### 6. Integration Discussion
+
+Explain how different healthcare data modalities can be combined in a future AI system.
+
+The discussion should cover:
+
+- Tabular patient information
+- ECG-derived features
+- Clinical text/symptoms
+- Feature fusion
+- Patient/time alignment
+- Future heart disease prediction using a multimodal AI model
+
+A possible integration flow is:
+
+```text
+Tabular Data
+     +
+ECG Signal
+     +
+Clinical Text
+     ↓
+Feature Extraction
+     ↓
+Feature Fusion
+     ↓
+AI / ML Model
+     ↓
+Heart Disease Risk Prediction
