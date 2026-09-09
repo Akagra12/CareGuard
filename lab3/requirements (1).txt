@@ -1,0 +1,15 @@
+# Lab Assignment 3 - AI in Healthcare
+
+numpy
+pandas
+matplotlib
+seaborn
+scipy
+scikit-learn
+nltk
+Pillow
+opencv-python
+scikit-image
+wfdb
+statsmodels
+tensorflow
