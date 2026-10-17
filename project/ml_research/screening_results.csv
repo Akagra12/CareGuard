@@ -1,0 +1,4 @@
+Patient_ID,Ensemble_Risk_%,Risk_Tier,XGBoost_%,RandomForest_%,LightGBM_%,Abnormal_Flags
+P001-HEALTHY,13.6,LOW,4.4,7.6,28.6,0
+P002-BORDERLINE,42.6,HIGH,23.1,29.0,75.4,4
+P003-CRITICAL-SEPSIS,44.7,HIGH,25.8,22.2,85.6,9

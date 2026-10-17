@@ -1,0 +1,110 @@
+{
+  "model_type": "FT-Transformer",
+  "version": "1.0.0",
+  "training_time_seconds": 205.91347408294678,
+  "parameters": {
+    "n_num_features": 9,
+    "cat_cardinalities": [
+      2
+    ],
+    "d_token": 64,
+    "n_blocks": 3,
+    "n_heads": 4,
+    "ffn_factor": 4.0,
+    "dropout": 0.15
+  },
+  "held_out_test_metrics": {
+    "ft_transformer": {
+      "auroc": 0.7915953920809261,
+      "auprc": 0.2634361083220513,
+      "brier_score": 0.05938745109403148,
+      "threshold": 0.35,
+      "accuracy": 0.9283589489340605,
+      "sensitivity": 0.10238907849829351,
+      "specificity": 0.9930499866345897,
+      "precision": 0.5357142857142857,
+      "f1": 0.17191977077363896,
+      "confusion_matrix": {
+        "TN": 3715,
+        "FP": 26,
+        "FN": 263,
+        "TP": 30
+      }
+    },
+    "lightgbm": {
+      "auroc": 0.8240956908639894,
+      "auprc": 0.34953884213096065,
+      "brier_score": 0.1510299021224896,
+      "threshold": 0.35,
+      "accuracy": 0.6410510659395141,
+      "sensitivity": 0.8395904436860068,
+      "specificity": 0.6255012028869287,
+      "precision": 0.1493624772313297,
+      "f1": 0.2536082474226804,
+      "confusion_matrix": {
+        "TN": 2340,
+        "FP": 1401,
+        "FN": 47,
+        "TP": 246
+      }
+    },
+    "xgboost": {
+      "auroc": 0.8224904731537717,
+      "auprc": 0.35668590149482815,
+      "brier_score": 0.05644605177029892,
+      "threshold": 0.35,
+      "accuracy": 0.9300941993058999,
+      "sensitivity": 0.15699658703071673,
+      "specificity": 0.9906442127773323,
+      "precision": 0.5679012345679012,
+      "f1": 0.24598930481283424,
+      "confusion_matrix": {
+        "TN": 3706,
+        "FP": 35,
+        "FN": 247,
+        "TP": 46
+      }
+    },
+    "random_forest": {
+      "auroc": 0.7855864313259674,
+      "auprc": 0.267273016975599,
+      "brier_score": 0.06025456767378013,
+      "threshold": 0.35,
+      "accuracy": 0.9251363411006446,
+      "sensitivity": 0.08191126279863481,
+      "specificity": 0.9911788291900562,
+      "precision": 0.42105263157894735,
+      "f1": 0.13714285714285715,
+      "confusion_matrix": {
+        "TN": 3708,
+        "FP": 33,
+        "FN": 269,
+        "TP": 24
+      }
+    },
+    "ensemble_4_model": {
+      "auroc": 0.8232162194956177,
+      "auprc": 0.33898969658120387,
+      "brier_score": 0.06318569200992248,
+      "threshold": 0.35,
+      "accuracy": 0.9110064452156669,
+      "sensitivity": 0.34812286689419797,
+      "specificity": 0.9550922213311949,
+      "precision": 0.37777777777777777,
+      "f1": 0.3623445825932504,
+      "confusion_matrix": {
+        "TN": 3573,
+        "FP": 168,
+        "FN": 191,
+        "TP": 102
+      }
+    }
+  },
+  "thresholds": {
+    "low_cutoff": 0.15,
+    "high_cutoff": 0.35,
+    "classification_threshold": 0.35
+  },
+  "dataset": "PhysioNet Sepsis Challenge 2019 (processed)",
+  "timestamp": "2026-09-30 09:52:50"
+}

@@ -1,0 +1,29 @@
+{
+  "model": "Multimodal Cross-Attention Transformer & Tabular Integration Module",
+  "version": "2.0.0",
+  "held_out_test_metrics": {
+    "auroc": 0.81488176857678,
+    "auprc": 0.31210971751031563,
+    "brier_score": 0.057019268250698564,
+    "threshold": 0.35,
+    "accuracy": 0.9286068418443233,
+    "sensitivity": 0.18088737201365188,
+    "specificity": 0.9871692060946271,
+    "precision": 0.5247524752475248,
+    "f1": 0.26903553299492383,
+    "confusion_matrix": {
+      "TN": 3693,
+      "FP": 48,
+      "FN": 240,
+      "TP": 53
+    }
+  },
+  "parameters": {
+    "d_tab": 64,
+    "d_text": 768,
+    "d_fusion": 128,
+    "n_heads": 4
+  },
+  "dataset": "PhysioNet Sepsis Challenge 2019",
+  "timestamp": "2026-10-06 14:58:08"
+}

@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+server/.env
+
+# Uploads
+uploads/
+
+# ML Models (large files)
+ai_service/models/*.pkl
+ai_service/models/*.pt
+ai_service/models/*.joblib
+
+# Datasets (large files)
+ml_research/data/raw/
+ml_research/data/processed/
+
+# Build output
+client/dist/
+client/build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Logs
+*.log
