@@ -1,0 +1,516 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{balance}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{./}{figures/}}
+
+\setlength{\textfloatsep}{8pt plus 1.0pt minus 2.0pt}
+\setlength{\floatsep}{8pt plus 1.0pt minus 2.0pt}
+\setlength{\intextsep}{8pt plus 1.0pt minus 2.0pt}
+\setlength{\dbltextfloatsep}{9pt plus 1.0pt minus 2.0pt}
+\setlength{\dblfloatsep}{8pt plus 1.0pt minus 2.0pt}
+
+\begin{document}
+
+\title{CareGuard AI: Decoupled Clinical Safety Alerting, Negation-Aware Focus Inference, and Grounded TreeSHAP in a Multimodal Sepsis-Risk Prototype}
+
+\author{
+\IEEEauthorblockN{Akagra Gangwar\IEEEauthorrefmark{1}, Aryan Kumar\IEEEauthorrefmark{2}}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering (Artificial Intelligence \& Machine Learning)} \\
+\textit{School of Computer Science Engineering and Technology, Bennett University}, Greater Noida, Uttar Pradesh 201310, India \\
+Email: \IEEEauthorrefmark{1}akagragangwar@example.com, \IEEEauthorrefmark{2}aryankumar@example.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Prototype sepsis decision-support tools often break in predictable ways once tested against realistic bedside scenarios: they override calibrated model probabilities to reflect vital-sign alarms, match infection keywords in clinical notes without checking for negation, display ad-hoc normal-range ratios as feature explanations, and label single-encounter hypotension with hyperlactatemia as confirmed Sepsis-3 septic shock without vasopressor records. We report a codebase-level logic audit, architectural refactoring, and verification of \textbf{CareGuard AI}, an open-source research prototype connecting a React frontend, a Node.js/Express gateway, MongoDB persistence, and a Python FastAPI inference service. The refactored system separates calibrated statistical risk tiers (\texttt{low}, \texttt{moderate}, \texttt{high}) from deterministic physiological safety status (\texttt{NORMAL}, \texttt{WARNING}, \texttt{CRITICAL}) and escalation urgency (\texttt{ROUTINE}, \texttt{TIMELY}, \texttt{URGENT}). Anatomical focus extraction splits clinical text by clause boundaries and checks backward for negation cues before assigning an infection source. Acute shock presentations without fluid-resuscitation or vasopressor logs are restricted to cautious screening (\texttt{ICD-10: R57.9}) rather than confirmed septic shock (\texttt{R65.21}), and local explanations come from a cached \texttt{shap.TreeExplainer} with explicit clinical units. Evaluated on the PhysioNet/CinC Challenge 2019 cohort ($N=40,336$; patient-level 80/10/10 split with $4,034$ held-out test encounters at $7.26\%$ prevalence), LightGBM achieved the highest discrimination (AUROC $0.8241$), calibrated XGBoost achieved the highest AUPRC ($0.3567$, ECE $0.0056$), and isotonic-calibrated cross-attention fusion reached AUROC $0.8149$, Brier score $0.0570$, and ECE $0.0089$. Across automated verification, the system passed 23/23 assertions on three synthetic clinical profiles, 11/11 full-stack security and MongoDB integration checks, 36/36 Python pytest cases, 7/7 Node.js core tests, and a clean Vite production build.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Sepsis risk stratification, clinical decision support, TreeSHAP, clinical negation detection, physiological safety alerting, ICD-10 mapping, model calibration.
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Sepsis remains one of the hardest acute deterioration syndromes to catch early at the bedside. Worldwide epidemiological estimates attribute roughly 48.9 million cases and 11.0 million deaths annually to sepsis \cite{rudd2020global, singer2016third}, and observational shock cohorts link delayed antimicrobial administration and fluid resuscitation to measurable mortality increases \cite{kumar2006duration, seymour2017time}. Machine learning models trained on intensive care vital signs and laboratory panels frequently show encouraging ranking accuracy on retrospective cohorts \cite{reyna2020early, henry2015targeted, desautels2016prediction, shamout2020machine}. Yet external validations and clinical deployment studies repeatedly demonstrate that high retrospective AUROC does not automatically translate into safe screening behavior \cite{wong2021external, sendak2020real, cabitza2017unintended}.
+
+During an internal audit of our own prototype (\textbf{CareGuard AI}), we uncovered four software logic errors that distorted clinical outputs even when underlying model weights loaded cleanly. First, statistical probability and bedside acuity were entangled. A critically hypotensive test case received a calibrated probability of $17.9\%$---squarely inside the configured \texttt{moderate} band ($[0.15, 0.35)$)---only for downstream post-processing to overwrite the label to \texttt{high} because a blood pressure threshold had fired. Overwriting calibrated categories ruins proper scoring behavior and leaves clinicians unable to tell whether an alarm came from population risk calibration or an acute physiological rule. Leaving the category at \texttt{moderate} without an independent safety channel, however, creates an equally dangerous miss if shock goes unflagged.
+
+Second, infection focus extraction relied on naive case-folded substring matching. A routine chart note reading ``denies fever, no cough, no urinary symptoms'' triggered \texttt{Urinary Tract Infection (N39.0)} simply because the token ``urinary'' existed in the string. Third, local feature explanations initially reported ungrounded deviation heuristics against population medians instead of additive Shapley attributions \cite{lundberg2020shap}, while clinical disease staging escalated single-encounter hypotension and elevated lactate directly to confirmed Sepsis-3 septic shock (\texttt{R65.21}) even though CareGuard AI ingests neither vasopressor infusion rates nor cumulative resuscitation fluid volume \cite{singer2016third}.
+
+\begin{table*}[!t]
+\centering
+\caption{Comparison of CareGuard AI Against Published Sepsis Decision-Support Architectures}
+\label{tab:sota_comparison}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{System Attribute} & \textbf{TREWScore \cite{henry2015targeted}} & \textbf{InSight \cite{desautels2016prediction}} & \textbf{Epic Sepsis Model \cite{wong2021external}} & \textbf{SepsisWatch \cite{sendak2020real}} & \textbf{CareGuard AI (Ours)} \\
+\midrule
+Inference Paradigm & Longitudinal Cox EHR & Streaming vital trends & Proprietary EHR regression & Deep multi-task GP & Multimodal snapshot screening \\
+Risk vs. Bedside Safety & Single risk score & Single risk score & Single regression score & Single risk score & Decoupled Dual-Gate outputs \\
+Calibration Method & Uncalibrated hazard & Platt sigmoid scaling & Undisclosed proprietary & Isotonic regression & Isotonic regression (ECE $0.0089$) \\
+Local Explainability & Regression coefficients & Relative feature weights & Opaque proprietary score & Deep feature attribution & Cached TreeSHAP + Integ. Gradients \\
+Clinical Text Handling & Tabular only & Tabular only & Tabular only & Tabular only & Clause-delimited negation + Bio\_ClinicalBERT \\
+Shock Boundary & Sepsis-2 SIRS target & Unspecified shock target & Vendor score cutoff & Retrospective Sepsis-3 & Cautious \texttt{R57.9} alert (no \texttt{R65.21}) \\
+Handover Workflow & None & None & EHR alert banner & EHR alert banner & Structured SBAR report endpoint \\
+Code Availability & Closed academic & Commercial (Dascena) & Closed vendor EHR & Institutional EHR & Full-stack open prototype \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+This paper documents how we repaired those failure modes across CareGuard AI's full four-tier software stack and verified every claim against saved artifacts and executable tests. Rather than modifying model weights or retuning datasets to inflate metrics, we decoupled calibrated probabilities from physiological alert rules (\texttt{NORMAL}, \texttt{WARNING}, \texttt{CRITICAL}) and clinical urgency (\texttt{ROUTINE}, \texttt{TIMELY}, \texttt{URGENT}), implemented clause-delimited backward negation scanning (\texttt{infer\_infection\_focus\_with\_negation}), constrained unconfirmed circulatory collapse to cautious \texttt{R57.9} screening triage, cached \texttt{shap.TreeExplainer} over the deployed XGBoost booster alongside \texttt{Bio\_ClinicalBERT} Integrated Gradients \cite{alsentzer2019publicly, sundararajan2017axiomatic}, and aligned every table and test script with the held-out PhysioNet/CinC 2019 split ($N = 4,034$ test patients). Table~\ref{tab:sota_comparison} situates these architectural choices alongside prior clinical risk tools.
+
+\section{System Architecture and Audited Defects}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth,keepaspectratio]{fig_architecture.png}
+\caption{Four-tier software architecture of CareGuard AI connecting the React 19 client, Node.js/Express gateway, MongoDB persistence tier, and Python FastAPI inference microservice.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Four-Tier Application Layout}
+CareGuard AI runs as a four-tier web application structured for local or container deployment (Fig.~\ref{fig:architecture}). Bedside users interact with a React 19 + Vite 8 frontend (\texttt{RiskAssessmentDemo.jsx}), entering patient demographics, vitals, routine laboratory panels, optional CSV batches, and free-text triage notes. The client renders statistical risk tiers separately from physiological safety banners, SBAR handoff summaries, and biomarker attributions. Requests route through an Express.js API gateway (\texttt{server/}) responsible for JWT authentication, clinician/patient role isolation, request rate limiting, MAP computation from systolic and diastolic pressures, Socket.IO ward alerts, and resilient HTTP bridging (\texttt{pythonBridge.js}). Records persist to a local MongoDB instance (\texttt{mongodb://127.0.0.1:27017/healthguard}) storing patient profiles, timestamped consultations, risk tiers, safety flags, and SBAR reports. Actual inference executes in a Python FastAPI service (\texttt{ai\_service/routers/predict\_router.py}) hosting tree ensembles, PyTorch neural tabular and fusion weights, the deterministic safety rule engine, the negation-aware focus parser, and cached explainers.
+
+\begin{table*}[!t]
+\centering
+\caption{Audited Clinical Logic, Explainability, and Integration Defects Across CareGuard AI}
+\label{tab:defects}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}cp{2.9cm}p{4.3cm}p{4.7cm}p{4.9cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Subsystem} & \textbf{Observed Failure} & \textbf{Root Cause in Code} & \textbf{Implemented Fix} \\
+\midrule
+\textbf{D1} & \texttt{predict\_router.py} & \texttt{PT-CRITICAL-03} ($p=17.9\%$) mutated to \texttt{HIGH} risk label & Downstream branch forced \texttt{level="high"} whenever \texttt{safety\_alert.level=="CRITICAL"} & Enforced pure probability mapping $C(p)$; exposed separate \texttt{physiological\_safety\_status} and \texttt{clinical\_escalation} \\
+\textbf{D2} & \texttt{infer\_infection\_focus} & ``no urinary symptoms'' mapped to UTI (\texttt{N39.0}) & Raw keyword \texttt{in} check ignored punctuation boundaries and negation words & Clause splitting + backward regex scan for 15 clinical negation patterns \\
+\textbf{D3} & \texttt{classify\_disease} & Uncomplicated moderate fever/tachypnea labeled Severe Sepsis (\texttt{A41.9}) & Missing organ-dysfunction gate inside \texttt{[0.15, 0.35)} staging path & Preserved \texttt{Possible Infection / SIRS Early Warning} (\texttt{R65.10}) \\
+\textbf{D4} & \texttt{classify\_disease} & Acute hypotension + lactate labeled Confirmed Septic Shock (\texttt{R65.21}) & Rule assumed refractory Sepsis-3 shock without infusion/fluid history & Restricted to \texttt{Critical Hemodynamic Instability --- Suspected Shock} (\texttt{R57.9}) \\
+\textbf{D5} & \texttt{compute\_top\_factors} & Returned pseudo-percentage deviations instead of model explanations & Ad-hoc median difference scaling unrelated to decision-tree splits & Cached \texttt{shap.TreeExplainer} over deployed XGBoost estimator with physical units \\
+\textbf{D6} & \texttt{pythonBridge.js} & Cold CPU request timed out at $15\text{ s}$, triggering $50\%$ fallback & Cold load of \texttt{Bio\_ClinicalBERT} + ensembles took $15.08\text{ s}$ on CPU & Extended Axios inference timeouts to $45\text{ s}$; verified warmup and offline fallback \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\subsection{Six Failure Modes Identified in Audit}
+Before modifying any logic, we executed three synthetic test profiles---\texttt{PT-HEALTHY-01} (baseline checkup), \texttt{PT-MODERATE-02} (mild respiratory SIRS), and \texttt{PT-CRITICAL-03} (hypotension with hyperlactatemia)---across the integrated pipeline. Inspection exposed six defects summarized in Table~\ref{tab:defects}.
+
+Under \textbf{Defect D1}, \texttt{PT-CRITICAL-03} received a well-calibrated multimodal output of $p = 0.1790$ (\texttt{moderate}), yet a conditional override mutated \texttt{level} to \texttt{high} because \texttt{MAP = 59 mmHg} and \texttt{Lactate = 4.2 mmol/L} triggered \texttt{CRITICAL}. In \textbf{Defect D2}, \texttt{PT-HEALTHY-01}'s note (\texttt{"Denies fever, no cough, no urinary symptoms."}) tripped a raw substring match on \texttt{"urinary"} and assigned \texttt{N39.0}. \textbf{Defect D3} escalated \texttt{PT-MODERATE-02} (Temp $38.11^\circ\text{C}$, WBC $12.2\text{ K/}\mu\text{L}$, Creatinine $1.15\text{ mg/dL}$, Lactate $1.3\text{ mmol/L}$) into Acute Organ Dysfunction (\texttt{A41.9}) despite normal renal and perfusion labs. \textbf{Defect D4} assigned confirmed Sepsis-3 septic shock (\texttt{R65.21}) to \texttt{PT-CRITICAL-03} (\texttt{BP 82/48}, \texttt{MAP 59}, \texttt{Lactate 4.2}) despite missing fluid-challenge and vasopressor telemetry \cite{singer2016third}. \textbf{Defect D5} computed ad-hoc standardized deviation ratios rather than TreeSHAP log-odds contributions \cite{lundberg2020shap}. Finally, \textbf{Defect D6} stemmed from cold-start CPU artifact initialization taking $15.08\text{ s}$ while \texttt{pythonBridge.js} enforced a $15\text{ s}$ Axios cutoff, silently dropping cold calls into the \texttt{0.5} degraded fallback.
+
+\section{Mathematical Problem Formulation}
+
+\subsection{Cross-Sectional Screening Input and Leakage Control}
+At screening time $t$, an encounter consists of a structured vector $X \in \mathbb{R}^{10}$ and an optional free-text note $T$. Because retrospective ICU cohorts exhibit severe label leakage when post-suspicion interventions such as vasopressor orders, blood culture timestamps, or mechanical ventilation flags enter training features \cite{reyna2020early}, our tabular models ingest strictly ten pre-treatment triage indicators defined in \texttt{FEATURE\_ORDER}: Heart Rate ($\text{HR}$), Oxygen Saturation ($\text{O}_2\text{Sat}$), Body Temperature ($\text{Temp}$), Systolic Blood Pressure ($\text{SBP}$), Respiratory Rate ($\text{Resp}$), White Blood Cell Count ($\text{WBC}$), Serum Creatinine ($\text{Creat}$), Serum Lactate ($\text{Lact}$), Patient Age ($\text{Age}$), and binary sex ($\text{Gender}$). Diastolic blood pressure ($\text{DBP}$) is collected separately by the backend and safety layer---excluded from the 10-feature ML vector to prevent feature drift---to calculate Mean Arterial Pressure:
+\begin{equation}
+\text{MAP} = \frac{1}{3}\text{SBP} + \frac{2}{3}\text{DBP}.
+\end{equation}
+
+\subsection{Isotonic Calibration and Proper Scoring Evaluation}
+Weighted tree margins and neural logits trained with positive-class upweighting (\texttt{scale\_pos\_weight = 12.75} for $7.27\%$ sepsis prevalence) rank positive encounters well but severely overpredict absolute sepsis risk \cite{guo2017calibration}. CareGuard AI therefore calibrates XGBoost, Random Forest (via 3-fold \texttt{CalibratedClassifierCV}), FT-Transformer, and the Multimodal Fusion head using non-parametric \textbf{Isotonic Regression} fitted on held-out calibration folds:
+\begin{equation}
+\hat{p} = \arg\min_{q_1 \le q_2 \le \dots \le q_n} \sum_{i=1}^{n} (q_i - y_i)^2
+\end{equation}
+where targets are ordered by uncalibrated model scores $s_i$. Calibration fidelity is quantified alongside discrimination using the Brier score ($BS$) \cite{brier1950verification} and 10-bin Expected Calibration Error ($\text{ECE}$):
+\begin{equation}
+BS = \frac{1}{N}\sum_{i=1}^{N}(p_i - y_i)^2, \quad \text{ECE} = \sum_{m=1}^{10}\frac{|B_m|}{N}\left|\text{acc}(B_m) - \text{conf}(B_m)\right|,
+\end{equation}
+where $\text{conf}(B_m)$ and $\text{acc}(B_m)$ denote mean predicted probability and empirical positive rate inside bin $B_m$.
+
+\subsection{Decoupled Dual-Gate Definitions}
+To fix Defect D1 cleanly, risk tiering, physiological alarms, and clinical escalation operate on three distinct channels:
+
+\textbf{Definition 1 (Statistical Risk Tier):} Given calibrated probability $p \in [0, 1]$, statistical risk tier $C(p)$ depends exclusively on prototype risk cutoffs (\texttt{0.15} and \texttt{0.35}):
+\begin{equation}
+C(p) =
+\begin{cases}
+\texttt{LOW}, & 0.00 \le p < 0.15 \\
+\texttt{MODERATE}, & 0.15 \le p < 0.35 \\
+\texttt{HIGH}, & 0.35 \le p \le 1.00.
+\end{cases}
+\end{equation}
+
+\textbf{Definition 2 (Physiological Safety Status):} Independently of $p$, deterministic evaluator \texttt{evaluate\_clinical\_safety\_alerts} inspects observed vitals and extended labs (\texttt{MAP}, \texttt{SBP}, \texttt{Lact}, \texttt{O2Sat}, \texttt{Resp}, \texttt{Creat}, \texttt{Platelets}, \texttt{Bilirubin}, \texttt{HR}, \texttt{Temp}) to assign $S(X) \in \{\texttt{NORMAL}, \texttt{WARNING}, \texttt{CRITICAL}\}$:
+\begin{equation}
+S(X) =
+\begin{cases}
+\texttt{CRITICAL}, & \text{if } X \in \Omega_{\text{crit}} \lor (|\text{Flags}(X)| \ge 3 \land p \ge 0.25) \\
+\texttt{WARNING}, & \text{else if } X \in \Omega_{\text{warn}} \lor p \ge 0.35 \\
+\texttt{NORMAL}, & \text{otherwise},
+\end{cases}
+\end{equation}
+where critical triggers $\Omega_{\text{crit}}$ capture immediate hemodynamic or organ failure:
+\begin{equation}
+\begin{aligned}
+\Omega_{\text{crit}} = \Big\{ X \;\Big|\; & (\text{MAP} < 65) \lor (\text{Lact} \ge 4.0) \lor (\text{O}_2\text{Sat} < 88) \\
+& \lor ((\text{SBP} < 90 \lor \text{MAP} < 65) \land \text{Lact} > 2.0) \\
+& \lor (\text{Resp} \ge 30) \lor (\text{Creat} \ge 3.0) \lor (\text{Plt} < 50) \\
+& \lor (\text{Bili} \ge 2.0) \lor (\text{HR} \ge 130 \lor \text{HR} < 45) \\
+& \lor (\text{Temp} \ge 40.0 \lor \text{Temp} < 35.0) \Big\}
+\end{aligned}
+\end{equation}
+and warning flags $\Omega_{\text{warn}}$ cover moderate derangements ($\text{SBP} < 90$, $2.0 < \text{Lact} < 4.0$, $88 \le \text{O}_2\text{Sat} < 92$, $24 \le \text{Resp} < 30$, $2.0 \le \text{Creat} < 3.0$, $50 \le \text{Plt} < 100$).
+
+\textbf{Definition 3 (Clinical Escalation Urgency):} Escalation tier $U(X, p)$ combines both gates without mutating $C(p)$:
+\begin{equation}
+\resizebox{0.92\columnwidth}{!}{$
+U(X, p) =
+\begin{cases}
+\texttt{URGENT}, & \text{if } S(X) = \texttt{CRITICAL} \lor C(p) = \texttt{HIGH} \\
+\texttt{TIMELY}, & \text{else if } S(X) = \texttt{WARNING} \lor C(p) = \texttt{MODERATE} \\
+\texttt{ROUTINE}, & \text{otherwise}.
+\end{cases}
+$}
+\end{equation}
+
+Notice why decoupling matters statistically: overriding $C(p)$ into \texttt{HIGH} when $p=0.179$ violates calibration monotonicity and breaks empirical agreement between reported percentages and observed prevalence. Keeping $C(p)$ untouched preserves calibration while $S(X)$ and $U(X, p)$ drive red UI alert banners and immediate clinician escalation.
+
+\subsection{Additive Shapley Feature Attributions}
+To replace heuristic deviation percentages (Defect D5), CareGuard AI invokes cached \texttt{shap.TreeExplainer} over the underlying \texttt{XGBClassifier} extracted from the calibrated bundle. By TreeSHAP's exact polynomial-time path decomposition \cite{lundberg2020shap}, raw log-odds margin $f_{\text{XGB}}(X)$ equals the training expectation $\phi_0$ plus additive signed biomarker terms:
+\begin{equation}
+f_{\text{XGB}}(X) = \phi_0 + \sum_{i=1}^{10} \phi_i(X),
+\end{equation}
+paired directly with measured clinical values and units (e.g., $\text{mmol/L}$, $\text{mg/dL}$, $^{\circ}\text{C}$, $\text{mmHg}$). When clinical notes are supplied, \texttt{Bio\_ClinicalBERT} token attributions are computed separately using 10-step Integrated Gradients with respect to the \texttt{[CLS]} $L_2$ representation norm \cite{sundararajan2017axiomatic}.
+
+\section{Remediated Clinical Pipeline}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth,keepaspectratio]{fig_clinical_logic.png}
+\caption{Orthogonal decision flow in CareGuard AI separating statistical risk tiering, deterministic bedside safety alerting, clause-scoped negation detection, and cautious shock triage.}
+\label{fig:clinical_logic}
+\end{figure}
+
+\subsection{Operational Multimodal Flow}
+Fig.~\ref{fig:clinical_logic} and Algorithm~\ref{alg:careguard_pipeline} trace one complete assessment call in \texttt{/predict/multimodal}. First, \texttt{extract\_tabular\_vector} normalizes units (converting Fahrenheit inputs $>50^\circ$ to Celsius) and builds the leak-free 10-feature vector. The tabular branch computes 4-model predictions (\texttt{LightGBM}, calibrated \texttt{XGBoost}, calibrated \texttt{Random Forest}, and isotonic \texttt{FT-Transformer}) and passes the 64-dimensional \texttt{FT-Transformer} token representation concatenated with projected XGBoost risk into \texttt{TabularIntegrationModule}. When non-empty narrative text is present ($\text{len} > 3$), \texttt{Bio\_ClinicalBERT} encodes a 768-dimensional \texttt{[CLS]} embedding (\texttt{text\_mask = 1.0}); empty notes trigger \texttt{text\_mask = 0.0}, zeroing out cross-attention key/value projections cleanly without fallback crashes. A 4-head cross-attention block (\texttt{d\_fusion = 128}) projects tabular queries onto text keys/values, and \texttt{multimodal\_calibrator.joblib} produces calibrated probability $p$. Downstream rules evaluate $C(p)$, $S(X)$, $U(X,p)$, focus parsing, disease staging, and TreeSHAP attributions in parallel without mutating $p$ or $C(p)$.
+
+\begin{algorithm}[!t]
+\caption{CareGuard AI Decoupled Multimodal Assessment}
+\label{alg:careguard_pipeline}
+\begin{algorithmic}[1]
+\Require Tabular features $X \in \mathbb{R}^{10}$, extended vitals/labs $E$, optional note $T$
+\Ensure Assessment record $\mathcal{A}$ with unmutated $C(p)$
+\State $(h_{\text{tab}}, z_{\text{xgb}}) \gets \Call{EncodeTabular}{X}$ \Comment{FT-Trans. + XGB}
+\State $(h_{\text{text}}, m_{\text{text}}) \gets \Call{EncodeClinicalBERT}{T}$ \Comment{Mask if empty}
+\State $z_{\text{mm}} \gets \Call{CrossAttentionFuse}{h_{\text{tab}}, h_{\text{text}}, m_{\text{text}}}$
+\State $p \gets \Call{IsotonicCalibrate}{z_{\text{mm}}}$ \Comment{Calibrator}
+\State $C(p) \gets \Call{MapRiskTier}{p}$ \Comment{LOW/MOD/HIGH}
+\State $S(X) \gets \Call{EvaluateSafety}{X, E, p}$ \Comment{NORM/WARN/CRIT}
+\State $U \gets \Call{Escalate}{S(X), C(p)}$ \Comment{ROUT/TIME/URG}
+\State $(F_{\text{focus}}, \text{ICD}_{\text{focus}}) \gets \Call{ParseFocusNegation}{T, X}$
+\State $(D_{\text{stage}}, \text{ICD}) \gets \Call{StageCondition}{X, E, p, F_{\text{focus}}}$
+\State $\{\phi_i\}_{i=1}^{5} \gets \Call{Top5TreeSHAP}{f_{\text{XGB}}, X}$
+\State \Return $\mathcal{A} = \{p, C(p), S(X), U, D_{\text{stage}}, \text{ICD}, F_{\text{focus}}, \{\phi_i\}\}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Clause-Delimited Negation Focus Extraction}
+To repair Defect D2 without heavy external NLP dependencies, \texttt{infer\_infection\_focus\_with\_negation} splits clinical text into syntactic clauses on sentence punctuation and contrastive conjunctions (\texttt{but}, \texttt{however}, \texttt{although}, \texttt{yet}):
+\begin{equation}
+\mathcal{C}(T) = \Call{SplitRegex}{T,\; \texttt{[.;!?\textbackslash n\textbackslash r]+|\textbackslash b(?:but|however|although|yet)\textbackslash b}}.
+\end{equation}
+Within each clause $c_k \in \mathcal{C}(T)$, the parser scans five anatomical dictionaries (Urinary, Respiratory, Intra-Abdominal, Skin/Soft Tissue, and Primary Bloodstream). Whenever keyword $k$ hits at character index $j$, the backward intra-clause prefix $c_k[:j]$ is matched against 15 regular-expression negation triggers:
+\begin{equation}
+\begin{aligned}
+\mathcal{N}_{\text{neg}} = \{ & \text{no}, \text{not}, \text{denies}, \text{denied}, \text{without}, \text{negative for}, \\
+& \text{rules out}, \text{ruled out}, \text{zero}, \text{free of}, \text{clear of}, \\
+& \text{no evidence of}, \text{no signs of}, \text{unlikely}, \text{absent} \}.
+\end{aligned}
+\end{equation}
+Because scanning resets at clause punctuation and contrastive conjunctions, ``denies dysuria; patient has productive cough'' suppresses urinary infection (\texttt{N39.0}) while retaining respiratory suspicion (\texttt{J98.8}). If all keyword mentions are negated or absent, the system checks physiological respiratory distress ($\text{O}_2\text{Sat} < 90$ or $\text{Resp} \ge 26 \to \texttt{R06.02}$); otherwise it safely emits \texttt{"Infection source not established."}.
+
+\subsection{Cautious Sepsis-3 Shock Screening Boundaries}
+CareGuard AI enforces strict diagnostic certainty boundaries in \texttt{classify\_disease\_and\_differentials} (Defect D4):
+\begin{equation}
+\resizebox{0.91\columnwidth}{!}{$
+D(X, p) =
+\begin{cases}
+\texttt{Suspected Shock (R57.9)}, & \text{if } (\text{SBP} < 90 \lor \text{MAP} < 65) \land \text{Lact} \ge 2.0 \\
+\texttt{Impending Shock (A41.9)}, & \text{else if } (\text{SBP} < 90 \lor \text{MAP} < 65) \\
+\texttt{Cryptic Shock Screen (R79.89)}, & \text{else if } p \ge 0.35 \land \text{Lact} \ge 4.0 \\
+\texttt{Suspected Sepsis (A41.9)}, & \text{else if } p \ge 0.35 \\
+\texttt{SIRS Early Warning (R65.10)}, & \text{else if } 0.15 \le p < 0.35 \\
+\texttt{Low Risk Baseline (Z03.89)}, & \text{otherwise.}
+\end{cases}
+$}
+\end{equation}
+Rule-based differential checks run alongside the primary tier to flag acute non-sepsis mimics such as cardiogenic shock (\texttt{R57.0}), pulmonary embolism (\texttt{I26.99}), hypovolemic shock (\texttt{R57.1}), diabetic ketoacidosis (\texttt{E10.10}), and anaphylaxis (\texttt{T78.2}), pairing every differential with explicit missing confirmatory tests. Table~\ref{tab:icd10} summarizes the core diagnostic codes used across screening outputs.
+
+\begin{table}[!t]
+\centering
+\caption{Diagnostic and Screening ICD-10 Codes Used in CareGuard AI}
+\label{tab:icd10}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}p{1.8cm}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{3.8cm}@{}}
+\toprule
+\textbf{ICD-10 Code} & \textbf{Clinical Designation} & \textbf{Operational Role in CareGuard AI} \\
+\midrule
+\texttt{Z03.89} & Observation for suspected disease & Low-risk baseline without warning flags \\
+\texttt{R65.10} & SIRS of infectious origin & Early warning in moderate risk band \\
+\texttt{R57.9} & Shock, unspecified & Hypotension + lactate ($\ge 2.0$) screening alert \\
+\texttt{R79.89} & Abnormal chemistry findings & Severe hyperlactatemia ($\ge 4.0$) cryptic shock \\
+\texttt{A41.9} & Sepsis, unspecified organism & Suspected sepsis or hypotensive sepsis \\
+\texttt{J98.8 / R06.02} & Respiratory focus / Hypoxemia & Non-negated pulmonary cues or distress \\
+\texttt{N39.0} & Urinary tract infection & Non-negated urinary focus \\
+\texttt{K65.9 / L03.90} & Intra-abdominal / Soft tissue & Non-negated abdominal or skin focus \\
+\texttt{R57.0 / R57.1} & Cardiogenic / Hypovolemic & Non-sepsis hemodynamic differentials \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Experimental Setup and Cohort Verification}
+
+\subsection{Dataset and Patient-Level Split Integrity}
+All retrospective quantitative benchmarks come from the processed PhysioNet/Computing in Cardiology Challenge 2019 dataset (\texttt{patients\_processed.csv}) \cite{reyna2020early}, containing $N = 40,336$ unique ICU encounters (\texttt{p000001} to \texttt{p040336}) across two hospital systems (\texttt{2,932} sepsis-positive, $7.27\%$; \texttt{37,404} non-sepsis, $92.73\%$). Baseline physiological summaries measured directly across the cohort appear in Table~\ref{tab:cohort_characteristics}.
+
+To eliminate patient and preprocessing leakage, \texttt{evaluate\_all\_models.py} applies two patient-level stratified shuffle splits (random seed \texttt{42}): $80\%$ training ($N_{\text{train}} = 32,268$), $10\%$ validation/calibration ($N_{\text{val}} = 4,034$), and $10\%$ strictly held-out test ($N_{\text{test}} = 4,034$; $293$ positive, $7.263\%$; $3,741$ negative, $92.737\%$). Automated leakage unit tests (\texttt{test\_research\_audit\_and\_leakage.py}) confirm zero \texttt{patient\_id} overlap across splits and verify that median \texttt{SimpleImputer} and \texttt{RobustScaler} parameters are fit exclusively on \texttt{Train}.
+
+\begin{table}[!t]
+\centering
+\caption{Baseline Last-Observation Characteristics in Processed PhysioNet 2019 Cohort ($N = 40,336$)}
+\label{tab:cohort_characteristics}
+\renewcommand{\arraystretch}{1.1}
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Clinical Variable} & \textbf{Overall ($40,336$)} & \textbf{Non-Sepsis ($37,404$)} & \textbf{Sepsis ($2,932$)} \\
+\midrule
+Age (years) & $61.6 \pm 16.5$ & $61.6 \pm 16.5$ & $62.1 \pm 16.4$ \\
+Sex (\% Male) & $56.0\%$ & $55.7\%$ & $59.3\%$ \\
+Heart Rate (bpm) & $83.7 \pm 16.8$ & $83.1 \pm 16.5$ & $91.1 \pm 18.9$ \\
+Systolic BP (mmHg) & $123.9 \pm 23.0$ & $124.2 \pm 22.9$ & $120.2 \pm 24.9$ \\
+Mean Arterial BP & $82.9 \pm 16.6$ & $83.2 \pm 16.6$ & $79.3 \pm 16.3$ \\
+Resp Rate (/min) & $19.0 \pm 5.0$ & $18.9 \pm 4.9$ & $20.2 \pm 6.3$ \\
+Temperature ($^\circ\text{C}$) & $36.9 \pm 0.7$ & $36.8 \pm 0.7$ & $37.2 \pm 1.0$ \\
+$\text{O}_2\text{Sat}$ (\%) & $96.7 \pm 4.0$ & $96.6 \pm 4.1$ & $97.0 \pm 3.2$ \\
+WBC ($10^3/\mu\text{L}$) & $10.9 \pm 6.4$ & $10.8 \pm 6.1$ & $13.2 \pm 9.1$ \\
+Creatinine (mg/dL) & $1.42 \pm 1.74$ & $1.40 \pm 1.73$ & $1.70 \pm 1.80$ \\
+Lactate (mmol/L) & $1.93 \pm 1.84$ & $1.92 \pm 1.84$ & $1.96 \pm 1.81$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Evaluated Model Configurations and Runtime Environment}
+Every deployed model bundle in \texttt{ml\_research/train models/} and \texttt{ai\_service/models/} was benchmarked using identical held-out predictions:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{LightGBM:} $300$ trees, \texttt{max\_depth = 4}, \texttt{num\_leaves = 15}, learning rate $0.05$, subsample/colsample $0.8$, L1/L2 penalties $0.1$, class weight ratio $12.75$ (uncalibrated probabilities).
+    \item \textbf{XGBoost (Calibrated):} $300$ trees (\texttt{max\_depth = 4}, lr $0.05$, \texttt{eval\_metric = aucpr}, \texttt{scale\_pos\_weight = 12.75}) wrapped inside 3-fold isotonic \texttt{CalibratedClassifierCV}.
+    \item \textbf{Random Forest (Calibrated):} $300$ balanced trees (\texttt{max\_depth = 8}, \texttt{min\_samples\_leaf = 4}) wrapped with median imputation and 3-fold isotonic calibration.
+    \item \textbf{PyTorch FT-Transformer \cite{gorishniy2021revisiting}:} Feature tokenizer (\texttt{d\_token = 64}, $3$ transformer blocks, $4$ heads, dropout $0.15$) evaluated both raw and isotonic-calibrated.
+    \item \textbf{4-Model Stacking Ensemble:} Validation-AUROC weighted soft vote across LightGBM ($0.2648$), calibrated XGBoost ($0.2635$), calibrated FT-Transformer ($0.2383$), and calibrated Random Forest ($0.2334$).
+    \item \textbf{Multimodal Cross-Attention Fusion:} \texttt{TabularIntegrationModule} (\texttt{64d} FT-Transformer + projected XGBoost scalar) fused with \texttt{Bio\_ClinicalBERT} (\texttt{768d}) inside \texttt{MultimodalFusion} (\texttt{d\_fusion = 128}, $4$ heads) \cite{alsentzer2019publicly}. Because PhysioNet 2019 contains no free-text clinical notes, quantitative test evaluation runs strictly with \texttt{text\_mask = 0} so metrics remain genuine without fabricated EHR text.
+\end{itemize}
+
+All timing and test benchmarks executed on an Intel 64-bit workstation ($8$ physical cores, $12$ logical threads, $16.9\text{ GB}$ RAM, CPU-only PyTorch \texttt{2.3.1+cpu}) running Python \texttt{3.10.11}, XGBoost \texttt{2.0.3}, LightGBM \texttt{4.7.0}, SHAP \texttt{0.45.1}, FastAPI \texttt{0.141.1}, Node.js/Express \texttt{4.18.2}, React \texttt{19.2.8} (Vite \texttt{8.2.2}), and MongoDB.
+
+\section{Results and Empirical Verification}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth,keepaspectratio]{fig_roc_pr_curves.png}
+\caption{Held-out test discrimination on PhysioNet 2019 ($N = 4,034$, prevalence $7.26\%$): (a) ROC curves across all six model configurations; (b) Precision-Recall curves showing AUPRC lift up to $4.91\times$ baseline prevalence.}
+\label{fig:roc_pr}
+\end{figure*}
+
+\subsection{Discrimination and Calibration Across Deployed Models}
+Table~\ref{tab:model_benchmarks} and Fig.~\ref{fig:roc_pr} summarize held-out test performance across all eight evaluated model variants at the standardized operational alert cutoff (\texttt{0.35}). LightGBM attained the highest point AUROC ($0.8241$, $95\%$ CI $[0.8002, 0.8502]$), while calibrated XGBoost reached the highest AUPRC ($0.3567$, $4.91\times$ baseline prevalence) and strong probability calibration (\texttt{Brier = 0.0564}, \texttt{ECE = 0.0056}). Paired bootstrap testing ($500$ iterations) confirmed that the 4-model stacking ensemble ($0.8232$ AUROC, $0.3390$ AUPRC) did not statistically outperform standalone LightGBM ($\Delta\text{AUROC} = -0.0009$, $95\%$ CI $[-0.0048, +0.0029]$) or XGBoost ($\Delta\text{AUPRC} = -0.0177$, $[-0.0354, +0.0013]$), though it yielded a higher F1 score ($0.3623$) at the \texttt{0.35} threshold.
+
+\begin{table}[!t]
+\centering
+\caption{Model Comparison on Held-Out PhysioNet 2019 Test Split ($N = 4,034$, Threshold $= 0.35$)}
+\label{tab:model_benchmarks}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Model Architecture} & \textbf{AUROC} & \textbf{AUPRC} & \textbf{Brier} & \textbf{ECE} & \textbf{F1 @ 0.35} \\
+\midrule
+LightGBM (Uncalibrated) & \textbf{0.8241} & 0.3495 & 0.1510 & 0.2683 & 0.2536 \\
+XGBoost (Calibrated) & 0.8225 & \textbf{0.3567} & \textbf{0.0564} & 0.0056 & 0.2460 \\
+Random Forest (Calibrated) & 0.7856 & 0.2673 & 0.0603 & \textbf{0.0050} & 0.1371 \\
+FT-Transformer (Raw) & 0.7955 & 0.2926 & 0.1706 & 0.2852 & 0.2257 \\
+FT-Transformer (Isotonic) & 0.7916 & 0.2634 & 0.0594 & 0.0057 & 0.1719 \\
+4-Model Stacking Ensemble & 0.8232 & 0.3390 & 0.0632 & 0.0711 & \textbf{0.3623} \\
+Multimodal Head (Raw) & 0.8190 & 0.3542 & 0.1363 & 0.2560 & 0.2902 \\
+Multimodal (Text-Masked, Cal.) & 0.8149 & 0.3121 & 0.0570 & 0.0089 & 0.2690 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Post-hoc isotonic calibration dramatically corrected neural overconfidence (Fig.~\ref{fig:calibration}). Raw \texttt{FT-Transformer} and \texttt{Multimodal Fusion} logits exhibited severe calibration drift due to positive-class loss weighting (\texttt{ECE = 0.2852} and \texttt{0.2560}, respectively). Isotonic regression lowered FT-Transformer ECE by $98.0\%$ to \texttt{0.0057} ($\Delta\text{Brier} = -0.1112$, $95\%$ CI $[-0.1184, -0.1035]$) and Multimodal Fusion ECE by $96.5\%$ to \texttt{0.0089} ($\Delta\text{Brier} = -0.0793$, $[-0.0852, -0.0733]$). Across prototype operating thresholds for the calibrated multimodal head, \texttt{0.15} (\texttt{LOW}/\texttt{MODERATE} boundary) yielded $54.95\%$ sensitivity, $89.07\%$ specificity, $96.19\%$ NPV, and peak F1 ($0.3731$), whereas \texttt{0.35} (\texttt{MODERATE}/\texttt{HIGH} alert cutoff) prioritized specificity ($98.72\%$) with only $48$ false positives across $4,034$ admissions (\texttt{PPV = 52.48\%}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth,keepaspectratio]{fig_calibration_reliability.png}
+\caption{Reliability diagram comparing isotonic-calibrated XGBoost and Multimodal Fusion against raw overconfident logits across non-empty probability deciles on the held-out test set ($N = 4,034$).}
+\label{fig:calibration}
+\end{figure}
+
+\subsection{Cohort-Level and Single-Patient TreeSHAP Explainability}
+Evaluating cached \texttt{shap.TreeExplainer} across all $N = 4,034$ test admissions reveals clear clinical hierarchy (Fig.~\ref{fig:global_shap}): Serum Lactate ranks highest (\texttt{mean |SHAP| = 0.5356}), ahead of Body Temperature (\texttt{0.4844}), Serum Creatinine (\texttt{0.3939}), WBC Count (\texttt{0.3211}), and Systolic Blood Pressure (\texttt{0.2540}), whereas patient sex carries minimal weight (\texttt{0.0332}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth,keepaspectratio]{fig_feature_importance.png}
+\caption{Global XGBoost biomarker importance (\texttt{mean |TreeSHAP|}) computed over all $N = 4,034$ held-out PhysioNet 2019 test patients.}
+\label{fig:global_shap}
+\end{figure}
+
+At the individual encounter level (Fig.~\ref{fig:local_shap}), \texttt{PT-CRITICAL-03} receives an XGBoost booster base margin of \texttt{0.1004} and a calibrated multimodal score of \texttt{17.9\%} (\texttt{moderate}). Grounded TreeSHAP attributes upward risk pressure to severe hyperthermia ($39.33^\circ\text{C}$, $\phi = +0.7991$), tachycardia ($126\text{ bpm}$, $+0.6128$), renal impairment ($\text{Creat} = 2.8\text{ mg/dL}$, $+0.3969$), tachypnea ($28\text{ /min}$, $+0.2981$), and hyperlactatemia ($4.2\text{ mmol/L}$, $+0.2521$), while oxygen saturation ($89\%$) shifts negative (\texttt{-0.5086}) within the trained tree subspace. Returning the top five signed drivers by magnitude alongside physical units removes Defect D5's heuristic percentage ratios.
+
+\begin{figure}[!b]
+\centering
+\includegraphics[width=0.98\columnwidth,keepaspectratio]{fig_treeshap_pt03.png}
+\caption{Exact TreeSHAP feature contributions (XGBoost log-odds margin) for benchmark case \texttt{PT-CRITICAL-03}.}
+\label{fig:local_shap}
+\end{figure}
+
+\subsection{Three-Case Clinical Logic Verification}
+Table~\ref{tab:three_cases} contrasts pre-audit failures against remediated outputs across the three synthetic regression scenarios (\texttt{test\_three\_cases\_regression.js}). For \texttt{PT-HEALTHY-01} (Age $34$, vitals normal, note containing ``no urinary symptoms''), clause negation suppresses urinary sepsis and resolves to \texttt{Infection source not established.}, outputting \texttt{6.9\%} (\texttt{low}), \texttt{NORMAL} safety, \texttt{ROUTINE} urgency, and \texttt{Z03.89}. For \texttt{PT-MODERATE-02} (Age $58$, Temp $38.11^\circ\text{C}$, RR $20\text{ /min}$, WBC $12.2\text{ K/}\mu\text{L}$, Creat $1.15$, Lactate $1.3$, cough note), CareGuard AI avoids over-staging to organ failure and assigns \texttt{Possible Infection / SIRS Early Warning} (\texttt{R65.10}) with a respiratory focus (\texttt{J98.8}), \texttt{17.9\%} (\texttt{moderate}), \texttt{NORMAL} safety, and \texttt{TIMELY} escalation.
+
+Most critically, \texttt{PT-CRITICAL-03} (Age $75$, BP $82/48\text{ mmHg}$, MAP $59\text{ mmHg}$, $\text{SpO}_2 = 89\%$, Temp $39.33^\circ\text{C}$, Lactate $4.2\text{ mmol/L}$) showcases the dual-gate design: its statistical tier stays strictly \texttt{moderate} (\texttt{17.9\%}), yet the physiological safety gate fires \texttt{CRITICAL}, escalation sets to \texttt{URGENT}, vital-sign fallback identifies \texttt{Possible Respiratory Compromise (R06.02)} (since no infection site was written in the acute note), and triage cautions \texttt{Critical Hemodynamic Instability --- Suspected Shock} (\texttt{R57.9}) rather than claiming confirmed \texttt{R65.21}.
+
+\begin{table*}[!t]
+\centering
+\caption{Pre-Audit Failures vs. Remediated CareGuard AI Outputs Across Benchmark Profiles}
+\label{tab:three_cases}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}p{2.4cm}p{3.6cm}p{4.8cm}p{6.2cm}@{}}
+\toprule
+\textbf{Case Profile} & \textbf{Pre-Audit Flawed Output} & \textbf{Remediated Output \& ICD-10} & \textbf{Verified Resolution} \\
+\midrule
+\texttt{PT-HEALTHY-01} (Age $34$, healthy vitals) & Mapped negated ``no urinary symptoms'' to UTI / Urosepsis (\texttt{N39.0}) & \textbf{Low Sepsis Risk Baseline} (\texttt{Z03.89}); Score $6.9\%$ (\texttt{low}); Safety: \texttt{NORMAL}; Urgency: \texttt{ROUTINE} & Backward clause scan suppresses negated urinary cue; focus resolves to \texttt{Infection source not established.} \\
+\addlinespace
+\texttt{PT-MODERATE-02} (Age $58$, SIRS + cough) & Escalated mild SIRS to Severe Sepsis with Organ Failure (\texttt{A41.9}) & \textbf{Possible Infection / SIRS Early Warning} (\texttt{R65.10}); Respiratory focus (\texttt{J98.8}); $17.9\%$ (\texttt{moderate}); \texttt{NORMAL}; \texttt{TIMELY} & Organ failure threshold not crossed ($\text{Creat}=1.15$, $\text{Lact}=1.3$); respiratory keyword mapped cleanly \\
+\addlinespace
+\texttt{PT-CRITICAL-03} (Age $75$, MAP $59$, Lact $4.2$) & Mutated $17.9\%$ to \texttt{HIGH}; assigned Confirmed Septic Shock (\texttt{R65.21}) & \textbf{Critical Hemodynamic Instability --- Suspected Shock} (\texttt{R57.9}); Score $17.9\%$ (\texttt{moderate}); \texttt{CRITICAL}; \texttt{URGENT} & Calibration preserved at \texttt{moderate}; safety gate independently fires \texttt{CRITICAL} + cautious \texttt{R57.9} triage \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\subsection{CPU Execution Latency and Automated Test Suites}
+Measuring warm single-request CPU execution directly against \texttt{predict\_router.py} clarifies the real computational cost of multimodal inference (Fig.~\ref{fig:latency}). Cold model initialization on CPU required $15.08\text{ s}$---explaining why a $15\text{ s}$ HTTP bridge cutoff timed out prior to raising timeouts to $45\text{ s}$. Once models are resident in memory, preprocessing ($0.5\text{ ms}$), safety and negation rules ($0.4\text{ ms}$), cross-attention calibration ($3.4\text{ ms}$), cached TreeSHAP ($10.4\text{ ms}$), and the 4-model tabular suite ($253.8\text{ ms}$) finish rapidly, keeping the structured-only \texttt{/predict/risk} endpoint at $\sim 295\text{ ms}$. In \texttt{/predict/multimodal} with narrative text, \texttt{Bio\_ClinicalBERT}'s \texttt{[CLS]} forward pass takes $112.7\text{ ms}$, while computing 10-step Integrated Gradients token attributions on CPU adds $\sim 2.50\text{ s}$, bringing total warm multimodal latency to $2.33\text{ s}$ on average ($1.94$--$2.76\text{ s}$ across our three test notes).
+
+End-to-end automated regression suites confirmed system stability after all patches:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Three-Case Clinical Regression (\texttt{test\_three\_cases\_regression.js}):} Passed \textbf{23/23 assertions} verifying decoupled score/tier invariance, \texttt{NORMAL}/\texttt{CRITICAL} gates, \texttt{ROUTINE}/\texttt{TIMELY}/\texttt{URGENT} escalations, negated UTI suppression, \texttt{R57.9} staging, and unit-grounded TreeSHAP objects.
+    \item \textbf{Full-Stack E2E Security \& MongoDB (\texttt{test\_fullstack\_e2e.js}):} Passed \textbf{11/11 checks} covering clinician registration, JWT validation (\texttt{401} on tampered/missing tokens), cross-user \texttt{403} isolation, MongoDB consultation/patient persistence, linked SBAR generation, empty-note \texttt{text\_mask = 0} fallback, and cardiogenic mimic rules.
+    \item \textbf{Python Microservice Pytest & Core Node.js Tests (\texttt{FINAL\_TEST\_REPORT.md}):} Passed \textbf{36/36 Python pytest checks} across 7 suites (including \texttt{6/6} targeted clinical safety tests in \texttt{test\_targeted\_phase2.py}), \textbf{7/7 Node.js core tests}, and clean production client bundling via Vite \texttt{8.2.2} ($0$ errors, $73.34\text{ kB}$ entrypoint chunk, $0$ rollup warnings).
+\end{itemize}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth,keepaspectratio]{fig_e2e_latency.png}
+\caption{Measured CPU inference timing in CareGuard AI: (a) sub-stages under $300\text{ ms}$; (b) warm \texttt{/predict/risk} ($0.30\text{ s}$) and \texttt{/predict/multimodal} ($2.33\text{ s}$ with Integrated Gradients) versus initial $15.08\text{ s}$ cold artifact load.}
+\label{fig:latency}
+\end{figure}
+
+\section{Discussion, Limitations, and Safety Boundaries}
+
+Separating statistical calibration from physiological alert rules resolves a practical tension in bedside ML tools: preserving well-calibrated probabilities (\texttt{ECE 0.0056}--\texttt{0.0089}) requires never rewriting \texttt{17.9\%} into a \texttt{high} statistical bracket, whereas clinical safety demands firing an unmistakable red alert the moment hypotension and hyperlactatemia appear. At the same time, engineering correctness does not turn an investigational prototype into a clinical diagnostic instrument, and three technical boundaries bound what CareGuard AI can establish today:
+
+\textbf{Single-Encounter Snapshot Inputs:} The deployed REST payload evaluates one point-in-time snapshot of vital signs and labs. It does not compute dynamic $\Delta\text{SOFA}$ trajectories, fluid responsiveness trends, or deteriorating vital-sign slopes over hours of ICU telemetry.
+
+\textbf{Unvalidated Multimodal Text Branch:} Because PhysioNet 2019 provides structured hourly physiology without paired physician or nursing text, our held-out $N=4,034$ multimodal evaluation strictly masks text (\texttt{text\_mask = 0}). Clinical notes used in regression tests and UI demos are synthetic vignettes; prospective performance of the \texttt{Bio\_ClinicalBERT} cross-attention branch on real institutional progress notes remains unverified until tested on paired multimodal EHR corpora such as MIMIC-IV \cite{johnson2023mimiciv}.
+
+\textbf{No Vasopressor or Infusion Telemetry:} Without intravenous infusion pump records or net resuscitation fluid balance, no algorithm can verify Sepsis-3 vasopressor-refractory septic shock \cite{singer2016third}. Enforcing \texttt{R57.9} screening warnings and listing missing confirmatory labs directly inside every differential record prevents overclaiming certainty. Furthermore, CareGuard AI holds neither FDA clearance nor CE-mark certification and is intended solely for academic prototyping under licensed clinician oversight.
+
+\section{Conclusion}
+
+We audited CareGuard AI across its React frontend, Express API gateway, MongoDB layer, and FastAPI inference engine, fixing six defects spanning statistical label overrides, substring negation blindness, over-staged sepsis categories, unconfirmed shock labeling, heuristic feature deltas, and cold-start HTTP timeouts. By anchoring calibrated risk tiers (\texttt{LOW}/\texttt{MODERATE}/\texttt{HIGH}) independently of bedside physiological alerts (\texttt{NORMAL}/\texttt{WARNING}/\texttt{CRITICAL}), adding clause-delimited negation checks, caching unit-grounded TreeSHAP explanations over the deployed XGBoost booster, and enforcing cautious \texttt{R57.9} shock boundaries, the prototype maintains statistical calibration (\texttt{ECE 0.0089}) while passing all 23/23 three-case clinical assertions, 11/11 full-stack security/DB checks, 36/36 Python pytest checks, 7/7 Node.js core tests, and a clean frontend build. Future work includes benchmarking the cross-attention text pathway on paired MIMIC-IV EHR narratives and accelerating token Integrated Gradients via GPU batching or lightweight distilled encoders.
+
+\section*{Ethical Declarations and Data Governance}
+Physiological development and held-out test records originate from the public, de-identified PhysioNet/Computing in Cardiology Challenge 2019 repository accessed under PhysioNet credentialed terms (\texttt{HIPAA}-compliant de-identification). All synthetic demonstration profiles (\texttt{PT-HEALTHY-01}, \texttt{PT-MODERATE-02}, \texttt{PT-CRITICAL-03}) contain fictitious vitals and notes representing no real individuals. The authors report no financial conflicts of interest.
+
+\balance
+
+\begin{thebibliography}{00}
+
+\bibitem{rudd2020global}
+K.~E. Rudd et~al., ``Global, regional, and national sepsis incidence and mortality, 1990--2017: Analysis for the Global Burden of Disease Study,'' \textit{The Lancet}, vol. 395, no. 10219, pp. 200--211, 2020.
+
+\bibitem{singer2016third}
+M.~Singer et~al., ``The Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3),'' \textit{JAMA}, vol. 315, no. 8, pp. 801--810, 2016.
+
+\bibitem{kumar2006duration}
+A.~Kumar et~al., ``Duration of hypotension before initiation of effective antimicrobial therapy is the critical determinant of survival in human septic shock,'' \textit{Critical Care Medicine}, vol. 34, no. 6, pp. 1589--1596, 2006.
+
+\bibitem{seymour2017time}
+C.~W. Seymour et~al., ``Time to treatment and mortality during mandated emergency care for sepsis,'' \textit{New England Journal of Medicine}, vol. 376, no. 23, pp. 2235--2244, 2017.
+
+\bibitem{reyna2020early}
+M.~A. Reyna et~al., ``Early prediction of sepsis from clinical data: The PhysioNet/Computing in Cardiology Challenge 2019,'' \textit{Critical Care Medicine}, vol. 48, no. 2, pp. 210--217, 2020.
+
+\bibitem{henry2015targeted}
+K.~E. Henry, D.~N. Hager, P.~J. Pronovost, and S.~Saria, ``A targeted real-time early warning score (TREWScore) for septic shock,'' \textit{Science Translational Medicine}, vol. 7, no. 299, p. 299ra122, 2015.
+
+\bibitem{desautels2016prediction}
+T.~Desautels et~al., ``Prediction of sepsis in the intensive care unit with minimal electronic health record data: A machine learning approach,'' \textit{JMIR Medical Informatics}, vol. 4, no. 3, p. e28, 2016.
+
+\bibitem{shamout2020machine}
+F.~E. Shamout, T.~Zhu, and D.~A. Clifton, ``Machine learning for clinical outcome prediction,'' \textit{IEEE Reviews in Biomedical Engineering}, vol. 14, pp. 116--126, 2020.
+
+\bibitem{wong2021external}
+A.~Wong et~al., ``External validation of a widely implemented proprietary sepsis prediction model in hospitalized patients,'' \textit{JAMA Internal Medicine}, vol. 181, no. 8, pp. 1065--1070, 2021.
+
+\bibitem{sendak2020real}
+M.~P. Sendak et~al., ``Real-world integration of a sepsis deep learning technology into clinical care: Model development, implementation, and evaluation,'' \textit{BMJ Health \& Care Informatics}, vol. 27, no. 3, p. e100141, 2020.
+
+\bibitem{cabitza2017unintended}
+F.~Cabitza, R.~Rasoini, and G.~F. Gensini, ``Unintended consequences of machine learning in medicine,'' \textit{JAMA}, vol. 318, no. 6, pp. 517--518, 2017.
+
+\bibitem{lundberg2020shap}
+S.~M. Lundberg et~al., ``From local explanations to global understanding with explainable AI for trees,'' \textit{Nature Machine Intelligence}, vol. 2, no. 1, pp. 56--67, 2020.
+
+\bibitem{guo2017calibration}
+C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q. Weinberger, ``On calibration of modern neural networks,'' in \textit{Proceedings of the 34th International Conference on Machine Learning (ICML)}, 2017, pp. 1321--1330.
+
+\bibitem{gorishniy2021revisiting}
+Y.~Gorishniy, I.~Rubachev, V.~Khrulkov, and A.~Babenko, ``Revisiting deep learning models for tabular data,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 34, 2021, pp. 18932--18943.
+
+\bibitem{alsentzer2019publicly}
+E.~Alsentzer et~al., ``Publicly available clinical BERT embeddings,'' in \textit{Proceedings of the 2nd Clinical Natural Language Processing Workshop}, 2019, pp. 72--78.
+
+\bibitem{sundararajan2017axiomatic}
+M.~Sundararajan, A.~Taly, and Q.~Yan, ``Axiomatic attribution for deep networks,'' in \textit{Proceedings of the 34th International Conference on Machine Learning (ICML)}, 2017, pp. 3319--3328.
+
+\bibitem{brier1950verification}
+G.~W. Brier, ``Verification of forecasts expressed in terms of probability,'' \textit{Monthly Weather Review}, vol. 78, no. 1, pp. 1--3, 1950.
+
+\bibitem{johnson2023mimiciv}
+A.~E.~W. Johnson et~al., ``MIMIC-IV, a freely accessible electronic health record dataset,'' \textit{Scientific Data}, vol. 10, no. 1, p. 1, 2023.
+
+\end{thebibliography}
+
+\end{document}

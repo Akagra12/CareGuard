@@ -1,13 +1,16 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import RiskAssessmentDemo from './pages/RiskAssessmentDemo';
-import HowItWorksPage from './pages/HowItWorksPage';
-import AboutModelPage from './pages/AboutModelPage';
-import LandingPage from './pages/LandingPage';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import PatientChatPage from './pages/PatientChatPage';
-import ClinicianDashboard from './pages/ClinicianDashboard';
+
+// Lazy-loaded secondary routes for bundle optimization
+const HowItWorksPage = lazy(() => import('./pages/HowItWorksPage'));
+const AboutModelPage = lazy(() => import('./pages/AboutModelPage'));
+const AssessmentHistory = lazy(() => import('./pages/AssessmentHistory'));
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const ClinicianDashboard = lazy(() => import('./pages/ClinicianDashboard'));
 
 function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
@@ -39,23 +42,35 @@ function AuthRedirect({ children }) {
 
 function AppRoutes() {
   return (
-    <Routes>
-      {/* Primary Minimal Patient Risk Assessment Demo & Visual Guides */}
-      <Route path="/" element={<RiskAssessmentDemo />} />
-      <Route path="/demo" element={<RiskAssessmentDemo />} />
-      <Route path="/risk-assessment" element={<RiskAssessmentDemo />} />
-      <Route path="/how-it-works" element={<HowItWorksPage />} />
-      <Route path="/about-model" element={<AboutModelPage />} />
+    <Suspense fallback={
+      <div className="loading-overlay">
+        <div className="loading-card">
+          <div className="spinner-lg" />
+          <div style={{ fontWeight: 600 }}>Loading view...</div>
+        </div>
+      </div>
+    }>
+      <Routes>
+        {/* Primary Minimal Patient Risk Assessment Demo & Visual Guides */}
+        <Route path="/" element={<RiskAssessmentDemo />} />
+        <Route path="/demo" element={<RiskAssessmentDemo />} />
+        <Route path="/risk-assessment" element={<RiskAssessmentDemo />} />
+        <Route path="/history" element={<AssessmentHistory />} />
+        <Route path="/about" element={<AboutModelPage />} />
+        <Route path="/about-model" element={<AboutModelPage />} />
+        <Route path="/how-it-works" element={<HowItWorksPage />} />
 
-      {/* Optional Secondary Views & Legacy Access */}
-      <Route path="/clinician" element={<ClinicianDashboard />} />
-      <Route path="/landing" element={<LandingPage />} />
-      <Route path="/login" element={<AuthRedirect><LoginPage /></AuthRedirect>} />
-      <Route path="/register" element={<AuthRedirect><RegisterPage /></AuthRedirect>} />
+        {/* Optional Secondary Views & Legacy Access */}
+        <Route path="/clinician" element={<ClinicianDashboard />} />
+        <Route path="/dashboard" element={<AssessmentHistory />} />
+        <Route path="/landing" element={<LandingPage />} />
+        <Route path="/login" element={<AuthRedirect><LoginPage /></AuthRedirect>} />
+        <Route path="/register" element={<AuthRedirect><RegisterPage /></AuthRedirect>} />
 
-      {/* Fallback to Primary Demo */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        {/* Fallback to Primary Demo */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 

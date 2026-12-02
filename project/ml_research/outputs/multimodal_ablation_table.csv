@@ -1,0 +1,4 @@
+Configuration,Modalities,AUROC,AUPRC,Brier Score,F1 Score,Sensitivity,Specificity,Evidence / Notes
+Structured Only (XGBoost Baseline),Vitals + Labs (Tabular),0.8225,0.3567,0.0564,0.246,0.157,0.9906,Direct tabular gradient boosting on 10 features
+Deep Structured (PyTorch FT-Transformer Calibrated),Vitals + Labs (Numerical + Categorical Embeddings),0.7916,0.2634,0.0594,0.1719,0.1024,0.993,Multi-head self-attention feature tokenizer + isotonic calibration
+Multimodal Cross-Attention (Text-Masked / Tabular Only),Tabular Integration (FT-Transformer 64d + XGBoost 1d) with Text Masked (text_mask=0),0.8149,0.3121,0.057,0.269,0.1809,0.9872,Cross-attention pooling over masked text; genuine PhysioNet evaluation

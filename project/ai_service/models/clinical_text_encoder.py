@@ -44,16 +44,25 @@ class ClinicalTextEncoder(nn.Module):
         self._init_encoder()
 
     def _init_encoder(self):
-        """Initializes pretrained ClinicalBERT tokenizer & model."""
+        """Initializes pretrained ClinicalBERT tokenizer & model strictly using local files."""
         try:
-            from transformers import AutoTokenizer, AutoModel
+            os.environ["TRANSFORMERS_OFFLINE"] = "1"
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            from transformers import AutoTokenizer, AutoModel, BertTokenizer
             print(f"[*] Initializing ClinicalBERT: {self.model_name}")
-            self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-            self.transformer = AutoModel.from_pretrained(self.model_name)
+            cache_snapshot = os.path.expanduser(
+                r"~/.cache/huggingface/hub/models--emilyalsentzer--Bio_ClinicalBERT/snapshots/d5892b39a4adaed74b92212a44081509db72f87b"
+            )
+            target = cache_snapshot if os.path.exists(cache_snapshot) else self.model_name
+            try:
+                self.tokenizer = BertTokenizer.from_pretrained(target, local_files_only=True)
+            except Exception:
+                self.tokenizer = AutoTokenizer.from_pretrained(target, local_files_only=True)
+            self.transformer = AutoModel.from_pretrained(target, local_files_only=True)
             self.transformer.to(self.device)
             self.transformer.eval()
             self.is_loaded = True
-            print("[*] ClinicalBERT loaded successfully.")
+            print("[*] ClinicalBERT loaded successfully from local cache.")
         except Exception as e:
             print(f"[!] Pretrained ClinicalBERT unavailable ({e}). Initializing fallback projection.")
             self.tokenizer = None
@@ -83,6 +92,10 @@ class ClinicalTextEncoder(nn.Module):
         has_content = [len(t) > 0 for t in cleaned]
 
         mask = torch.tensor([[1.0 if h else 0.0] for h in has_content], dtype=torch.float32, device=self.device)
+
+        if not any(has_content):
+            embeddings = torch.zeros((len(texts), self.embed_dim), dtype=torch.float32, device=self.device)
+            return embeddings, mask
 
         if self.is_loaded and self.tokenizer is not None and self.transformer is not None:
             safe_texts = [t if len(t) > 0 else "[EMPTY]" for t in cleaned]

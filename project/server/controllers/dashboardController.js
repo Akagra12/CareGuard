@@ -85,6 +85,11 @@ const getPatientDetail = async (req, res) => {
       return res.status(404).json({ error: 'Patient not found' });
     }
 
+    // Ownership check: If requester is a patient, they can only view their own record
+    if (req.user && req.user.role === 'patient' && String(req.user._id) !== String(patient._id)) {
+      return res.status(403).json({ error: 'Access denied. You can only view your own patient assessments.' });
+    }
+
     const consultations = await Consultation.find({ patientId: patient._id })
       .sort({ createdAt: -1 })
       .limit(15);
@@ -132,13 +137,47 @@ const getStats = async (req, res) => {
   }
 };
 
+// Helper: Resolve existing Patient or auto-provision for custom patientId
+const resolveOrCreatePatient = async (patientId, age, gender) => {
+  if (!patientId) return null;
+  const cleanId = String(patientId).trim();
+  if (!cleanId) return null;
+
+  // 1. Try by ObjectId if valid
+  if (mongoose.Types.ObjectId.isValid(cleanId)) {
+    const existing = await Patient.findById(cleanId);
+    if (existing) return existing;
+  }
+
+  // 2. Try by pseudoEmail or Name
+  const pseudoEmail = `${cleanId.toLowerCase().replace(/[^a-z0-9]/g, '') || 'anon'}@careguard.internal`;
+  let patient = await Patient.findOne({
+    $or: [{ email: pseudoEmail }, { name: `Patient ${cleanId}` }]
+  });
+
+  if (!patient) {
+    try {
+      patient = await Patient.create({
+        name: `Patient ${cleanId}`,
+        email: pseudoEmail,
+        password: 'careguard_internal_hash_placeholder',
+        age: age || 50,
+        gender: (gender === 0 || gender === 'female') ? 'female' : 'male',
+        role: 'patient',
+        bed: `ICU-Bed-${cleanId.replace(/[^0-9]/g, '').slice(-2) || '01'}`,
+      });
+    } catch (err) {
+      patient = await Patient.findOne({ email: pseudoEmail });
+    }
+  }
+  return patient;
+};
+
 // POST /api/dashboard/predict (Clinician runs ad-hoc 4-model ensemble prediction)
 const runClinicianPrediction = async (req, res) => {
   try {
     const { patientId, vitals, labs, age, gender } = req.body;
-    const isValidPid = patientId && mongoose.Types.ObjectId.isValid(patientId);
-
-    const patient = isValidPid ? await Patient.findById(patientId) : null;
+    const patient = await resolveOrCreatePatient(patientId, age, gender);
     const targetAge = age || patient?.age || 50;
     const targetGender = gender !== undefined ? gender : (patient?.gender === 'female' ? 0 : 1);
 
@@ -149,42 +188,60 @@ const runClinicianPrediction = async (req, res) => {
       gender: targetGender,
     });
 
-    // Save as consultation if valid patientId exists
+    // Save as consultation
     let consultation = null;
-    if (isValidPid) {
-      consultation = await Consultation.create({
-        patientId,
-        messages: [{ role: 'user', content: 'Bedside vital surveillance screening event.' }],
-        extractedData: { vitals: vitals || {}, labs: labs || {}, medicines: [] },
-        riskPrediction: {
-          score: predResult.score,
-          level: predResult.level,
-          confidence: predResult.confidence,
-          model: predResult.model,
-        },
-        shapExplanation: (predResult.top_factors || []).map(f => ({
-          feature: f.feature,
-          value: f.value,
-          contribution: f.contribution,
-        })),
-        status: 'active',
-      });
-
-      // Check alert thresholds
-      if (predResult.score >= 0.15) {
-        await evaluateAndAlert({
-          patientId,
-          consultationId: consultation._id,
-          riskScore: predResult.score,
-          shapFactors: consultation.shapExplanation,
-          bed: patient?.bed || 'ICU-Bed-1',
+    if (patient) {
+      try {
+        consultation = await Consultation.create({
+          patientId: patient._id,
+          customPatientId: String(patientId || patient._id),
+          messages: [{ role: 'user', content: 'Bedside vital surveillance screening event.' }],
+          extractedData: { vitals: vitals || {}, labs: labs || {}, medicines: [] },
+          riskPrediction: {
+            score: predResult.score,
+            level: predResult.level,
+            confidence: predResult.confidence,
+            target_disease: predResult.target_disease || 'Sepsis & Septic Shock',
+            predicted_disease: predResult.predicted_disease || 'Developing Sepsis / SIRS',
+            icd10_code: predResult.icd10_code || 'R65.10',
+            disease_stage: predResult.disease_stage || 'Developing Sepsis / SIRS',
+            suspected_focus: predResult.suspected_focus || 'Systemic / Undifferentiated Source',
+            abnormal_indicators: predResult.abnormal_indicators || [],
+            clinical_interpretation: predResult.clinical_interpretation || '',
+            disease_classification: predResult.disease_classification || null,
+            safety_alert: predResult.safety_alert || null,
+            physiological_safety_status: predResult.physiological_safety_status || predResult.safety_alert?.level || 'NORMAL',
+            clinical_escalation: predResult.clinical_escalation || 'ROUTINE',
+            clinical_text_is_synthetic: predResult.clinical_text_is_synthetic || false,
+            model: predResult.model,
+          },
+          shapExplanation: (predResult.top_factors || []).map(f => ({
+            feature: f.feature,
+            value: f.value,
+            contribution: f.contribution,
+          })),
+          status: 'active',
         });
+
+        // Check alert thresholds
+        if (predResult.score >= 0.15) {
+          await evaluateAndAlert({
+            patientId: patient._id,
+            consultationId: consultation._id,
+            riskScore: predResult.score,
+            shapFactors: consultation.shapExplanation,
+            bed: patient?.bed || 'ICU-Bed-1',
+          });
+        }
+      } catch (dbErr) {
+        console.warn('MongoDB consultation save notice (non-fatal):', dbErr.message);
       }
     }
 
     res.json({
       prediction: predResult,
       consultationId: consultation?._id,
+      patientId: patient?._id,
       status: 'success',
     });
   } catch (error) {
@@ -196,9 +253,7 @@ const runClinicianPrediction = async (req, res) => {
 const runClinicianMultimodalPrediction = async (req, res) => {
   try {
     const { patientId, vitals, labs, age, gender, clinical_text } = req.body;
-    const isValidPid = patientId && mongoose.Types.ObjectId.isValid(patientId);
-
-    const patient = isValidPid ? await Patient.findById(patientId) : null;
+    const patient = await resolveOrCreatePatient(patientId, age, gender);
     const targetAge = age || patient?.age || 50;
     const targetGender = gender !== undefined ? gender : (patient?.gender === 'female' ? 0 : 1);
 
@@ -211,10 +266,11 @@ const runClinicianMultimodalPrediction = async (req, res) => {
     });
 
     let consultation = null;
-    if (isValidPid) {
+    if (patient) {
       try {
         consultation = await Consultation.create({
-          patientId,
+          patientId: patient._id,
+          customPatientId: String(patientId || patient._id),
           messages: [
             { role: 'user', content: `Multimodal evaluation note: ${clinical_text || 'Observation update'}` }
           ],
@@ -223,6 +279,18 @@ const runClinicianMultimodalPrediction = async (req, res) => {
             score: predResult.score,
             level: predResult.level,
             confidence: predResult.confidence,
+            target_disease: predResult.target_disease || 'Sepsis & Septic Shock',
+            predicted_disease: predResult.predicted_disease || 'Developing Sepsis / SIRS',
+            icd10_code: predResult.icd10_code || 'R65.10',
+            disease_stage: predResult.disease_stage || 'Developing Sepsis / SIRS',
+            suspected_focus: predResult.suspected_focus || 'Systemic / Undifferentiated Source',
+            abnormal_indicators: predResult.abnormal_indicators || [],
+            clinical_interpretation: predResult.clinical_interpretation || '',
+            disease_classification: predResult.disease_classification || null,
+            safety_alert: predResult.safety_alert || null,
+            physiological_safety_status: predResult.physiological_safety_status || predResult.safety_alert?.level || 'NORMAL',
+            clinical_escalation: predResult.clinical_escalation || 'ROUTINE',
+            clinical_text_is_synthetic: predResult.clinical_text_is_synthetic || false,
             model: predResult.model,
           },
           shapExplanation: (predResult.top_factors || []).map(f => ({
@@ -235,7 +303,7 @@ const runClinicianMultimodalPrediction = async (req, res) => {
 
         if (predResult.score >= 0.15) {
           await evaluateAndAlert({
-            patientId,
+            patientId: patient._id,
             consultationId: consultation._id,
             riskScore: predResult.score,
             shapFactors: consultation.shapExplanation,
@@ -250,6 +318,7 @@ const runClinicianMultimodalPrediction = async (req, res) => {
     res.json({
       prediction: predResult,
       consultationId: consultation?._id,
+      patientId: patient?._id,
       status: 'success',
     });
   } catch (error) {
@@ -260,7 +329,7 @@ const runClinicianMultimodalPrediction = async (req, res) => {
 // POST /api/dashboard/reports/generate (Generate SBAR clinical report)
 const generateClinicianSbarReport = async (req, res) => {
   try {
-    const { patientId, consultationId, vitals, labs, riskScore, riskLevel, topFactors, clinicalText, age, gender } = req.body;
+    const { patientId, consultationId, vitals, labs, riskScore, riskLevel, topFactors, clinicalText, age, gender, targetDisease, predictedDisease, icd10Code, suspectedFocus } = req.body;
     const isValidPid = patientId && mongoose.Types.ObjectId.isValid(patientId);
     const isValidCid = consultationId && mongoose.Types.ObjectId.isValid(consultationId);
 
@@ -276,6 +345,10 @@ const generateClinicianSbarReport = async (req, res) => {
       risk_level: riskLevel || 'HIGH',
       top_factors: topFactors || [],
       clinical_text: clinicalText || '',
+      target_disease: targetDisease || 'Sepsis & Septic Shock',
+      predicted_disease: predictedDisease,
+      icd10_code: icd10Code,
+      suspected_focus: suspectedFocus,
     };
 
     const sbarResponse = await pythonBridge.generateSbarReport(reportPayload);
@@ -317,6 +390,42 @@ const getModelsStatus = async (req, res) => {
   }
 };
 
+// GET /api/dashboard/history (List recent patient risk assessments with full prediction details)
+const getAssessmentHistory = async (req, res) => {
+  try {
+    const { search = '', level = 'all', limit = 50 } = req.query;
+
+    let query = {};
+    if (level && level !== 'all') {
+      query['riskPrediction.level'] = level;
+    }
+
+    let consultations = await Consultation.find(query)
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit))
+      .populate('patientId', 'name email age gender bed phone')
+      .lean();
+
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      consultations = consultations.filter((c) => {
+        const pName = (c.patientId?.name || '').toLowerCase();
+        const customId = (c.customPatientId || '').toLowerCase();
+        const disease = (c.riskPrediction?.predicted_disease || '').toLowerCase();
+        const icd = (c.riskPrediction?.icd10_code || '').toLowerCase();
+        return pName.includes(q) || customId.includes(q) || disease.includes(q) || icd.includes(q);
+      });
+    }
+
+    res.json({
+      total: consultations.length,
+      consultations,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
 module.exports = {
   getPatients,
   getPatientDetail,
@@ -325,4 +434,5 @@ module.exports = {
   runClinicianMultimodalPrediction,
   generateClinicianSbarReport,
   getModelsStatus,
+  getAssessmentHistory,
 };

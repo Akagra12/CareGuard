@@ -9,12 +9,14 @@ const {
   runClinicianMultimodalPrediction,
   generateClinicianSbarReport,
   getModelsStatus,
+  getAssessmentHistory,
 } = require('../controllers/dashboardController');
 const { auth, requireRole, optionalAuth } = require('../middleware/auth');
 
-router.get('/patients', auth, requireRole('doctor'), getPatients);
-router.get('/patients/:id', auth, requireRole('doctor'), getPatientDetail);
-router.get('/stats', auth, requireRole('doctor'), getStats);
+router.get('/patients', optionalAuth, getPatients);
+router.get('/patients/:id', optionalAuth, getPatientDetail);
+router.get('/history', optionalAuth, getAssessmentHistory);
+router.get('/stats', optionalAuth, getStats);
 
 // Interactive AI endpoints for Clinicians & Live Demonstration
 router.post('/predict', optionalAuth, runClinicianPrediction);

@@ -1,19 +1,27 @@
 # Dependencies
 node_modules/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .venv/
 venv/
 env/
 
-# Environment variables
+# Environment variables (keep example templates)
 .env
-server/.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!server/.env.example
 
-# Uploads
+# Uploads & test databases
 uploads/
+server/uploads/
+server/data_test_e2e/
+data_test_e2e/
 
-# ML Models (large files)
+# ML Models (large standalone files)
 ai_service/models/*.pkl
 ai_service/models/*.pt
 ai_service/models/*.joblib
@@ -26,18 +34,22 @@ ml_research/data/processed/
 client/dist/
 client/build/
 
-# IDE
+# Test, Matplotlib & tool caches
+.pytest_cache/
+.mpl_cache/
+docs/.mpl_cache/
+.ipynb_checkpoints/
+
+# Backups, IDE & OS junk
+*.bak
+*.tmp
+mongod.lock
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Jupyter
-.ipynb_checkpoints/
 
 # Logs
 *.log

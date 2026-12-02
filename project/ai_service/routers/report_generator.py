@@ -14,10 +14,16 @@ Safety Constraints:
 """
 
 import os
+import sys
 import json
 import time
 import uuid
 from typing import Dict, Any, Optional
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+ai_service_dir = os.path.abspath(os.path.join(current_dir, ".."))
+if ai_service_dir not in sys.path:
+    sys.path.insert(0, ai_service_dir)
 
 from schemas import SbarReportRequest, SbarReportResponse, SbarContent
 
@@ -87,36 +93,44 @@ def generate_deterministic_sbar(request: SbarReportRequest) -> SbarContent:
     # ----------------------------------------------------
     # S — Situation: What is happening?
     # ----------------------------------------------------
+    target_dis = request.target_disease or "Sepsis & Septic Shock"
+    disease_str = request.predicted_disease or (
+        "Critical Hemodynamic Instability — Suspected Shock" if acuity in ["HIGH", "CRITICAL"]
+        else ("Systemic Inflammatory Response (SIRS Screening Alert)" if acuity == "MODERATE" else "Low Sepsis Risk Baseline")
+    )
+    icd_code = request.icd10_code or ("R57.9" if acuity in ["HIGH", "CRITICAL"] else ("R65.10" if acuity == "MODERATE" else "Z03.89"))
+    focus_str = f" with suspected source in {request.suspected_focus}" if (request.suspected_focus and "Undifferentiated" not in request.suspected_focus) else ""
+
     if acuity in ["HIGH", "CRITICAL"]:
         if concerning:
-            concerning_text = ", including " + ", ".join(concerning[:3])
+            concerning_text = ", including concerning findings: " + ", ".join(concerning[:3])
             situation = (
-                f"Some of {p_name}'s current readings are concerning{concerning_text}. "
-                f"The screening model has flagged a possible elevated risk ({score_pct}% risk score, {acuity} category) "
-                f"that needs prompt attention from a doctor or healthcare professional."
+                f"Surveillance screening for {target_dis} flags {p_name}'s current clinical status as {disease_str} (ICD-10: {icd_code}){focus_str} "
+                f"with a calibrated risk score of {score_pct}% ({acuity} category){concerning_text}. "
+                f"Prompt clinical evaluation by a physician or critical care team is urgently warranted."
             )
         else:
             situation = (
-                f"The screening model has flagged a possible elevated risk ({score_pct}% risk score, {acuity} category) "
-                f"for {p_name}. This indicates physiological stress that needs prompt attention from a doctor or healthcare professional."
+                f"Surveillance screening for {target_dis} flags {p_name}'s clinical status as {disease_str} (ICD-10: {icd_code}){focus_str} "
+                f"with a concerning elevated calibrated risk score of {score_pct}% ({acuity} category) that needs prompt medical review."
             )
     elif acuity == "MODERATE":
         if concerning:
-            concerning_text = ", including " + ", ".join(concerning[:2])
+            concerning_text = ", including concerning findings: " + ", ".join(concerning[:2])
             situation = (
-                f"{p_name} is showing some mild to moderate changes in current readings{concerning_text}. "
-                f"The screening model has placed this assessment in the Moderate risk category ({score_pct}% risk score), "
-                f"which warrants review by healthcare staff."
+                f"Surveillance screening for {target_dis} indicates {p_name} is showing signs of {disease_str} (ICD-10: {icd_code}){focus_str} "
+                f"with a calibrated risk score of {score_pct}% ({acuity} category){concerning_text}. "
+                f"A bedside assessment by a doctor or nurse is recommended within 1 to 2 hours."
             )
         else:
             situation = (
-                f"{p_name}'s current screening falls in the Moderate risk category ({score_pct}% risk score). "
-                f"These readings should be reviewed by healthcare staff to check for changing trends."
+                f"Surveillance screening for {target_dis} shows {p_name} in the {acuity} category ({score_pct}%), "
+                f"consistent with {disease_str} (ICD-10: {icd_code}). Changing physiological trends should be closely monitored."
             )
     else:  # LOW
         situation = (
-            f"{p_name}'s current recorded vital signs and lab results are largely within expected ranges. "
-            f"The screening model has placed this assessment in the Low risk category ({score_pct}% risk score)."
+            f"Surveillance screening for {target_dis} indicates {p_name} currently has a Low risk score ({score_pct}%, LOW category), "
+            f"consistent with {disease_str} (ICD-10: {icd_code}). Measured vital signs and laboratory results are near expected baseline."
         )
 
     # ----------------------------------------------------
@@ -140,6 +154,26 @@ def generate_deterministic_sbar(request: SbarReportRequest) -> SbarContent:
         background_lines.append(f"• Creatinine: {creat} mg/dL (a blood measurement commonly used to assess kidney function).")
     if lac is not None:
         background_lines.append(f"• Lactate: {lac} mmol/L (a substance measured in blood that can help clinicians assess how the body is coping with stress or reduced oxygen delivery).")
+
+    plt = labs.get("platelets")
+    if plt is not None:
+        background_lines.append(f"• Platelet count: {plt} K/µL (cells involved in blood clotting).")
+
+    bili = labs.get("total_bilirubin")
+    if bili is not None:
+        background_lines.append(f"• Total Bilirubin: {bili} mg/dL (liver function indicator).")
+
+    glu = labs.get("glucose")
+    if glu is not None:
+        background_lines.append(f"• Blood Glucose: {glu} mg/dL.")
+
+    bun = labs.get("bun")
+    if bun is not None:
+        background_lines.append(f"• Blood Urea Nitrogen (BUN): {bun} mg/dL (metabolic and kidney indicator).")
+
+    ph = labs.get("ph")
+    if ph is not None:
+        background_lines.append(f"• Blood pH: {ph:.2f} (acid-base balance).")
 
     if not background_lines:
         background_summary = "No bedside vital signs or laboratory measurements were recorded for this patient."
@@ -167,10 +201,11 @@ def generate_deterministic_sbar(request: SbarReportRequest) -> SbarContent:
         factors_explanation = " Specific feature attributions were not available for this run; the score reflects overall baseline measurements."
 
     assessment = (
-        f"The screening system has identified findings associated with a calibrated risk probability of {score_pct}%, "
-        f"placing this evaluation in the {acuity} risk category.{factors_explanation} "
-        f"Please note: This is an AI-assisted warning for further medical assessment, NOT a confirmed diagnosis. "
-        f"This tool cannot definitively confirm or rule out sepsis or any other condition."
+        f"The AI screening system evaluated patient vitals, laboratory tests, and clinical observations against ICU challenge models for {target_dis}. "
+        f"Based on physiological and linguistic indicators, the calibrated probability is {score_pct}%, placing this evaluation in the {acuity} risk category "
+        f"consistent with suspected {disease_str} (ICD-10: {icd_code}).{factors_explanation} "
+        f"Please note: This is an investigational decision-support alert to prompt urgent medical assessment, NOT a confirmed diagnosis. "
+        f"It cannot definitively confirm or rule out sepsis without clinical examination, blood cultures, and physician judgment."
     )
 
     # ----------------------------------------------------
@@ -210,7 +245,7 @@ def generate_llm_sbar(request: SbarReportRequest, api_key: str) -> SbarContent:
     """
     try:
         from groq import Groq
-        client = Groq(api_key=api_key)
+        client = Groq(api_key=api_key, timeout=3.0)
 
         system_instruction = (
             "You are a clinical communication assistant that writes patient-friendly SBAR reports. "
@@ -276,6 +311,16 @@ def generate_sbar_report(request: SbarReportRequest) -> SbarReportResponse:
         model_used = "deterministic-patient-friendly-sbar-v1"
 
     pid = request.patient_id or "UNKNOWN"
+    target_dis = request.target_disease or "Sepsis & Septic Shock"
+    disease_str = request.predicted_disease or (
+        "Critical Hemodynamic Instability — Suspected Shock" if request.risk_level.upper() in ["HIGH", "CRITICAL"]
+        else ("Systemic Inflammatory Response (SIRS Screening Alert)" if request.risk_level.upper() == "MODERATE" else "Low Sepsis Risk Baseline")
+    )
+    icd_code = request.icd10_code or (
+        "R57.9" if request.risk_level.upper() in ["HIGH", "CRITICAL"]
+        else ("R65.10" if request.risk_level.upper() == "MODERATE" else "Z03.89")
+    )
+    focus_str = request.suspected_focus or "Systemic / Undifferentiated Source"
 
     return SbarReportResponse(
         report_id=f"SBAR-{uuid.uuid4().hex[:8].upper()}",
@@ -283,6 +328,10 @@ def generate_sbar_report(request: SbarReportRequest) -> SbarReportResponse:
         patient_id=pid,
         risk_score=round(request.risk_score, 4),
         risk_level=request.risk_level,
+        target_disease=target_dis,
+        predicted_disease=disease_str,
+        icd10_code=icd_code,
+        suspected_focus=focus_str,
         sbar=sbar,
         ai_generated=True,
         model_used=model_used,

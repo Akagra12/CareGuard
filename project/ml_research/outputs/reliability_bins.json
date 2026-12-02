@@ -1,0 +1,898 @@
+{
+  "lightgbm": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 497,
+      "accuracy": 0.0101,
+      "confidence": 0.0765,
+      "error": 0.0665
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 1015,
+      "accuracy": 0.0118,
+      "confidence": 0.1474,
+      "error": 0.1356
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 603,
+      "accuracy": 0.0299,
+      "confidence": 0.2456,
+      "error": 0.2158
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 484,
+      "accuracy": 0.0475,
+      "confidence": 0.3472,
+      "error": 0.2997
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 429,
+      "accuracy": 0.0629,
+      "confidence": 0.4483,
+      "error": 0.3854
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 334,
+      "accuracy": 0.1078,
+      "confidence": 0.5461,
+      "error": 0.4384
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 286,
+      "accuracy": 0.1259,
+      "confidence": 0.6448,
+      "error": 0.5189
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 183,
+      "accuracy": 0.2623,
+      "confidence": 0.7436,
+      "error": 0.4814
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 142,
+      "accuracy": 0.3592,
+      "confidence": 0.8413,
+      "error": 0.4821
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 61,
+      "accuracy": 0.6066,
+      "confidence": 0.9337,
+      "error": 0.3272
+    }
+  ],
+  "xgboost": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 3171,
+      "accuracy": 0.0328,
+      "confidence": 0.0337,
+      "error": 0.0009
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 527,
+      "accuracy": 0.1347,
+      "confidence": 0.1389,
+      "error": 0.0042
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 194,
+      "accuracy": 0.2732,
+      "confidence": 0.2456,
+      "error": 0.0275
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 78,
+      "accuracy": 0.2949,
+      "confidence": 0.335,
+      "error": 0.0401
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 29,
+      "accuracy": 0.4828,
+      "confidence": 0.4459,
+      "error": 0.0369
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 22,
+      "accuracy": 0.8182,
+      "confidence": 0.537,
+      "error": 0.2812
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 7,
+      "accuracy": 0.5714,
+      "confidence": 0.6385,
+      "error": 0.0671
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 6,
+      "accuracy": 1.0,
+      "confidence": 0.7743,
+      "error": 0.2257
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.85,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.95,
+      "error": 0.0
+    }
+  ],
+  "random_forest": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 3045,
+      "accuracy": 0.0348,
+      "confidence": 0.0345,
+      "error": 0.0003
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 692,
+      "accuracy": 0.1301,
+      "confidence": 0.134,
+      "error": 0.0039
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 186,
+      "accuracy": 0.3011,
+      "confidence": 0.2394,
+      "error": 0.0617
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 79,
+      "accuracy": 0.3165,
+      "confidence": 0.3394,
+      "error": 0.0229
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 23,
+      "accuracy": 0.3913,
+      "confidence": 0.4413,
+      "error": 0.05
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 8,
+      "accuracy": 0.75,
+      "confidence": 0.5388,
+      "error": 0.2112
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 1,
+      "accuracy": 1.0,
+      "confidence": 0.6268,
+      "error": 0.3732
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.75,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.85,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.95,
+      "error": 0.0
+    }
+  ],
+  "ft_transformer_raw": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 840,
+      "accuracy": 0.0155,
+      "confidence": 0.0753,
+      "error": 0.0598
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 566,
+      "accuracy": 0.0124,
+      "confidence": 0.1449,
+      "error": 0.1325
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 458,
+      "accuracy": 0.0306,
+      "confidence": 0.2518,
+      "error": 0.2212
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 578,
+      "accuracy": 0.0467,
+      "confidence": 0.3518,
+      "error": 0.3051
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 499,
+      "accuracy": 0.0621,
+      "confidence": 0.4427,
+      "error": 0.3806
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 319,
+      "accuracy": 0.1066,
+      "confidence": 0.5464,
+      "error": 0.4398
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 291,
+      "accuracy": 0.1203,
+      "confidence": 0.6465,
+      "error": 0.5262
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 199,
+      "accuracy": 0.1608,
+      "confidence": 0.7456,
+      "error": 0.5848
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 195,
+      "accuracy": 0.2923,
+      "confidence": 0.8519,
+      "error": 0.5596
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 89,
+      "accuracy": 0.4831,
+      "confidence": 0.9168,
+      "error": 0.4337
+    }
+  ],
+  "ft_transformer": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 3257,
+      "accuracy": 0.0387,
+      "confidence": 0.0408,
+      "error": 0.0021
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 542,
+      "accuracy": 0.1458,
+      "confidence": 0.1455,
+      "error": 0.0002
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 111,
+      "accuracy": 0.2973,
+      "confidence": 0.2136,
+      "error": 0.0837
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 68,
+      "accuracy": 0.3676,
+      "confidence": 0.344,
+      "error": 0.0237
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 17,
+      "accuracy": 0.4706,
+      "confidence": 0.4435,
+      "error": 0.0271
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 20,
+      "accuracy": 0.6,
+      "confidence": 0.5523,
+      "error": 0.0477
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.65,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 19,
+      "accuracy": 0.5263,
+      "confidence": 0.72,
+      "error": 0.1937
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.85,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.95,
+      "error": 0.0
+    }
+  ],
+  "ensemble_4_model": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 1937,
+      "accuracy": 0.0139,
+      "confidence": 0.0535,
+      "error": 0.0396
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 1092,
+      "accuracy": 0.0586,
+      "confidence": 0.1463,
+      "error": 0.0877
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 586,
+      "accuracy": 0.1092,
+      "confidence": 0.2439,
+      "error": 0.1347
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 255,
+      "accuracy": 0.2627,
+      "confidence": 0.3429,
+      "error": 0.0802
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 97,
+      "accuracy": 0.3299,
+      "confidence": 0.4434,
+      "error": 0.1135
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 46,
+      "accuracy": 0.5652,
+      "confidence": 0.5432,
+      "error": 0.022
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 17,
+      "accuracy": 0.5294,
+      "confidence": 0.6493,
+      "error": 0.1199
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 4,
+      "accuracy": 1.0,
+      "confidence": 0.7203,
+      "error": 0.2797
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.85,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.95,
+      "error": 0.0
+    }
+  ],
+  "multimodal_fusion_raw": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 8,
+      "accuracy": 0.0,
+      "confidence": 0.0909,
+      "error": 0.0909
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 1275,
+      "accuracy": 0.0118,
+      "confidence": 0.1464,
+      "error": 0.1347
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 1053,
+      "accuracy": 0.0323,
+      "confidence": 0.2566,
+      "error": 0.2243
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 731,
+      "accuracy": 0.0547,
+      "confidence": 0.3405,
+      "error": 0.2858
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 272,
+      "accuracy": 0.1103,
+      "confidence": 0.4453,
+      "error": 0.335
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 212,
+      "accuracy": 0.1415,
+      "confidence": 0.5513,
+      "error": 0.4098
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 123,
+      "accuracy": 0.1545,
+      "confidence": 0.6412,
+      "error": 0.4867
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 125,
+      "accuracy": 0.264,
+      "confidence": 0.7521,
+      "error": 0.4881
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 148,
+      "accuracy": 0.2905,
+      "confidence": 0.8539,
+      "error": 0.5634
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 87,
+      "accuracy": 0.5632,
+      "confidence": 0.9414,
+      "error": 0.3782
+    }
+  ],
+  "multimodal_fusion": [
+    {
+      "bin_idx": 0,
+      "range": [
+        0.0,
+        0.1
+      ],
+      "count": 3159,
+      "accuracy": 0.0313,
+      "confidence": 0.0349,
+      "error": 0.0036
+    },
+    {
+      "bin_idx": 1,
+      "range": [
+        0.1,
+        0.2
+      ],
+      "count": 685,
+      "accuracy": 0.1664,
+      "confidence": 0.1546,
+      "error": 0.0119
+    },
+    {
+      "bin_idx": 2,
+      "range": [
+        0.2,
+        0.3
+      ],
+      "count": 89,
+      "accuracy": 0.3034,
+      "confidence": 0.2509,
+      "error": 0.0525
+    },
+    {
+      "bin_idx": 3,
+      "range": [
+        0.3,
+        0.4
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.35,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 4,
+      "range": [
+        0.4,
+        0.5
+      ],
+      "count": 40,
+      "accuracy": 0.3,
+      "confidence": 0.4468,
+      "error": 0.1468
+    },
+    {
+      "bin_idx": 5,
+      "range": [
+        0.5,
+        0.6
+      ],
+      "count": 46,
+      "accuracy": 0.6304,
+      "confidence": 0.5421,
+      "error": 0.0883
+    },
+    {
+      "bin_idx": 6,
+      "range": [
+        0.6,
+        0.7
+      ],
+      "count": 7,
+      "accuracy": 0.7143,
+      "confidence": 0.6,
+      "error": 0.1143
+    },
+    {
+      "bin_idx": 7,
+      "range": [
+        0.7,
+        0.8
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.75,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 8,
+      "range": [
+        0.8,
+        0.9
+      ],
+      "count": 0,
+      "accuracy": 0.0,
+      "confidence": 0.85,
+      "error": 0.0
+    },
+    {
+      "bin_idx": 9,
+      "range": [
+        0.9,
+        1.0
+      ],
+      "count": 8,
+      "accuracy": 0.875,
+      "confidence": 1.0,
+      "error": 0.125
+    }
+  ]
+}

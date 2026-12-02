@@ -1,0 +1,5 @@
+Model,Brier Score,Log Loss,ECE,AUROC
+FT-Transformer (Raw Sigmoid),0.1706,0.5132,0.2852,0.7955
+FT-Transformer (Isotonic Calibrated),0.0594,0.2257,0.0057,0.7916
+Multimodal Fusion (Raw Sigmoid),0.1363,0.4477,0.256,0.819
+Multimodal Fusion (Isotonic Calibrated),0.057,0.2144,0.0089,0.8149

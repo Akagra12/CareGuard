@@ -223,7 +223,6 @@ def test_multimodal_note_omission_derives_25_4_percent(loaded_system):
 def test_score_reproducibility(loaded_system):
     """Confirm that running multiple predictions with identical inputs produces strictly deterministic scores."""
     from schemas import MultimodalPredictRequest, VitalsInput, LabsInput
-    import asyncio
     from routers.predict_router import predict_multimodal
 
     req = MultimodalPredictRequest(
@@ -235,12 +234,12 @@ def test_score_reproducibility(loaded_system):
         clinical_text=""
     )
 
-    score1 = asyncio.run(predict_multimodal(req)).score
-    score2 = asyncio.run(predict_multimodal(req)).score
-    score3 = asyncio.run(predict_multimodal(req)).score
+    pred1 = predict_multimodal(req)
+    pred2 = predict_multimodal(req)
+    pred3 = predict_multimodal(req)
 
-    assert score1 == score2 == score3, f"Predictions must be reproducible: {score1}, {score2}, {score3}"
-    assert abs(score1 - 0.2545) < 0.005
+    assert pred1.score == pred2.score == pred3.score, f"Predictions must be reproducible: {pred1.score}, {pred2.score}, {pred3.score}"
+    assert abs(pred1.score - 0.2545) < 0.005
 
 
 def test_ui_dynamic_callout_integrity():

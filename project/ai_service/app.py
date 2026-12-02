@@ -10,6 +10,10 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
+# Ensure offline HuggingFace loading in sandboxed/offline environments
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
 from routers import report_router, predict_router, explain_router
 from schemas import (
     PredictRequest,
@@ -45,31 +49,31 @@ app.include_router(explain_router.router, prefix="/explain", tags=["Explainabili
 
 # Top-level route bindings matching Phase 8 API specification:
 @app.post("/predict", response_model=RiskPrediction, tags=["Risk Prediction"])
-async def top_level_predict(request: PredictRequest):
+def top_level_predict(request: PredictRequest):
     """Direct POST /predict endpoint for patient risk inference."""
-    return await predict_router.predict_risk(request)
+    return predict_router.predict_risk(request)
 
 
 @app.post("/predict/multimodal", response_model=RiskPrediction, tags=["Risk Prediction"])
-async def top_level_predict_multimodal(request: MultimodalPredictRequest):
+def top_level_predict_multimodal(request: MultimodalPredictRequest):
     """Direct POST /predict/multimodal endpoint for tabular + clinical text fusion."""
-    return await predict_router.predict_multimodal(request)
+    return predict_router.predict_multimodal(request)
 
 
 @app.post("/reports/generate", response_model=SbarReportResponse, tags=["Clinical Reports"])
-async def top_level_generate_report(request: SbarReportRequest):
+def top_level_generate_report(request: SbarReportRequest):
     """Direct POST /reports/generate endpoint for SBAR clinical summary."""
-    return await predict_router.generate_report_endpoint(request)
+    return predict_router.generate_report_endpoint(request)
 
 
 @app.get("/models/status", response_model=ModelsStatusResponse, tags=["Model Diagnostics"])
-async def top_level_models_status():
+def top_level_models_status():
     """Direct GET /models/status reporting loaded models and available modalities."""
-    return await predict_router.models_status()
+    return predict_router.models_status()
 
 
 @app.get("/health")
-async def health_check():
+def health_check():
     """GET /health service liveness probe."""
     return {
         "status": "ok",

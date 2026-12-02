@@ -41,11 +41,11 @@ const predictRisk = async (patientData) => {
     let response;
     try {
       response = await axios.post(`${AI_SERVICE_URL}/predict`, patientData, {
-        timeout: 10000,
+        timeout: 45000,
       });
     } catch (e) {
       response = await axios.post(`${AI_SERVICE_URL}/predict/risk`, patientData, {
-        timeout: 10000,
+        timeout: 45000,
       });
     }
     return response.data;
@@ -55,6 +55,18 @@ const predictRisk = async (patientData) => {
       score: 0.5,
       level: 'moderate',
       confidence: 0.0,
+      target_disease: 'Sepsis & Septic Shock',
+      predicted_disease: 'Systemic Inflammatory Response Syndrome (SIRS) / Early Suspected Infection',
+      icd10_code: 'R65.10',
+      disease_stage: 'Developing Sepsis / SIRS',
+      suspected_focus: 'Systemic / Undifferentiated Source',
+      safety_alert: {
+        level: 'WARNING',
+        title: 'SERVICE FALLBACK SAFETY WARNING',
+        triggered_indicators: ['AI Microservice connection unavailable'],
+        rationale: 'Primary model inference unreachable. Defaulting to clinical fallback safety threshold.',
+        escalation_advice: 'Perform prompt clinical assessment and check server connection.',
+      },
       model: 'fallback',
       top_factors: [],
       warnings: ['AI Microservice connection failed. Using fallback safety estimate.'],
@@ -71,7 +83,7 @@ const predictRisk = async (patientData) => {
 const predictMultimodal = async (multimodalData) => {
   try {
     const response = await axios.post(`${AI_SERVICE_URL}/predict/multimodal`, multimodalData, {
-      timeout: 15000,
+      timeout: 45000,
     });
     return response.data;
   } catch (error) {

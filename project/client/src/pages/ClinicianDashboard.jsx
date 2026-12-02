@@ -376,7 +376,8 @@ export default function ClinicianDashboard() {
                       <tr>
                         <th>Patient & Bed</th>
                         <th>Age / Gender</th>
-                        <th>Ensemble Risk</th>
+                        <th>Monitored Condition</th>
+                        <th>Sepsis Risk</th>
                         <th>Acuity Tier</th>
                         <th>Top Physiological Drivers</th>
                         <th>Action</th>
@@ -413,6 +414,14 @@ export default function ClinicianDashboard() {
                               </div>
                             </td>
                             <td style={{ fontSize: 13 }}>{p.age || '—'} / {p.gender || '—'}</td>
+                            <td>
+                              <div style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>
+                                {p.latestRisk?.predicted_disease || (acuity === 'high' ? 'Critical Hemodynamic Instability' : acuity === 'moderate' ? 'SIRS Physiological Criteria' : 'Stable Baseline')}
+                              </div>
+                              <div className="caption" style={{ color: '#93c5fd', fontFamily: 'monospace' }}>
+                                {p.latestRisk?.icd10_code || (acuity === 'high' ? 'ICD-10: R57.9' : acuity === 'moderate' ? 'ICD-10: R65.10' : 'ICD-10: Z03.89')}
+                              </div>
+                            </td>
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <div
@@ -553,7 +562,7 @@ export default function ClinicianDashboard() {
                     className={`btn btn-sm ${simPreset === 'septic' ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() => applyPreset('septic')}
                   >
-                    🔴 Preset: Severe Septic Shock
+                    🔴 Preset: Severe Sepsis / Suspected Shock
                   </button>
                 </div>
 
@@ -670,10 +679,20 @@ export default function ClinicianDashboard() {
                       border: '1px solid var(--border)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontWeight: 700, fontSize: 16 }}>
-                        Inference Result: {(simResult.score * 100).toFixed(1)}% ({simResult.level?.toUpperCase()})
-                      </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 16, color: '#fff' }}>
+                          Target Condition: {simResult.target_disease || 'Sepsis & Septic Shock'} — {(simResult.score * 100).toFixed(1)}% ({simResult.level?.toUpperCase()})
+                        </div>
+                        <div style={{ fontSize: '0.88rem', color: '#38bdf8', fontWeight: 700, marginTop: 2 }}>
+                          Predicted Disease: {simResult.predicted_disease || 'Sepsis Surveillance'} ({simResult.icd10_code || 'A41.9'})
+                        </div>
+                        {simResult.suspected_focus && (
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                            Inferred Infection Source: <strong style={{ color: '#fff' }}>{simResult.suspected_focus}</strong>
+                          </div>
+                        )}
+                      </div>
                       <span className="badge badge-primary">{simResult.model}</span>
                     </div>
 

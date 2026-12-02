@@ -186,8 +186,7 @@ def diagnostic_multimodal_pipeline(patient_case: dict):
     return expected_score, raw_prob
 
 
-@pytest.mark.asyncio
-async def test_tabular_endpoint_exact_parity(initialized_artifacts):
+def test_tabular_endpoint_exact_parity(initialized_artifacts):
     """
     Verify that the actual /predict endpoint outputs exactly match
     the diagnostic formula across all test profiles without hardcoded scores.
@@ -201,7 +200,7 @@ async def test_tabular_endpoint_exact_parity(initialized_artifacts):
             labs=case["labs"]
         )
         # Call actual endpoint
-        res = await predict_risk(req)
+        res = predict_risk(req)
         # Calculate independently via diagnostic formula
         expected_score, submodels = diagnostic_tabular_pipeline(case)
 
@@ -217,8 +216,7 @@ async def test_tabular_endpoint_exact_parity(initialized_artifacts):
             assert len(res.top_factors) > 0, "Abnormal patient should have deviating factors"
 
 
-@pytest.mark.asyncio
-async def test_multimodal_endpoint_exact_parity(initialized_artifacts):
+def test_multimodal_endpoint_exact_parity(initialized_artifacts):
     """
     Verify that the actual /predict/multimodal endpoint outputs exactly match
     the diagnostic multimodal pipeline across all test profiles without hardcoded scores.
@@ -233,7 +231,7 @@ async def test_multimodal_endpoint_exact_parity(initialized_artifacts):
             clinical_text=case["clinical_text"]
         )
         # Call actual endpoint
-        res = await predict_multimodal(req)
+        res = predict_multimodal(req)
         # Calculate independently via diagnostic formula
         expected_score, raw_prob = diagnostic_multimodal_pipeline(case)
 

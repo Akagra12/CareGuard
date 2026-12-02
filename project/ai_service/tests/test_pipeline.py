@@ -101,8 +101,7 @@ def test_multimodal_cross_attention_fusion():
     assert meta_no_text["text_active"] is False
 
 
-@pytest.mark.asyncio
-async def test_predict_risk_ensemble_septic_preset():
+def test_predict_risk_ensemble_septic_preset():
     """Verify 4-model ensemble identifies septic patient as HIGH risk."""
     req = PredictRequest(
         vitals=VitalsInput(
@@ -122,7 +121,7 @@ async def test_predict_risk_ensemble_septic_preset():
         gender="male"
     )
 
-    pred = await pr.predict_risk(req)
+    pred = pr.predict_risk(req)
 
     assert pred.status == "success"
     assert pred.level == "high", f"Expected 'high', got: {pred.level}"
@@ -132,8 +131,7 @@ async def test_predict_risk_ensemble_septic_preset():
     assert "CareGuard AI is an investigational" in pred.disclaimer
 
 
-@pytest.mark.asyncio
-async def test_predict_risk_ensemble_healthy_preset():
+def test_predict_risk_ensemble_healthy_preset():
     """Verify 4-model ensemble identifies healthy patient as LOW risk."""
     req = PredictRequest(
         vitals=VitalsInput(
@@ -153,15 +151,14 @@ async def test_predict_risk_ensemble_healthy_preset():
         gender="female"
     )
 
-    pred = await pr.predict_risk(req)
+    pred = pr.predict_risk(req)
 
     assert pred.status == "success"
     assert pred.level == "low", f"Expected 'low', got: {pred.level}"
     assert pred.score < 0.15, f"Expected risk < 0.15, got: {pred.score}"
 
 
-@pytest.mark.asyncio
-async def test_predict_multimodal():
+def test_predict_multimodal():
     """Verify multimodal prediction endpoint fuses notes and vitals."""
     req = MultimodalPredictRequest(
         vitals=VitalsInput(heartRate=115.0, bpSystolic=92.0, spo2=91.0, respiratoryRate=24.0, temperature=101.5),
@@ -171,7 +168,7 @@ async def test_predict_multimodal():
         clinical_text="Elderly patient presenting with acute dyspnea and productive cough. Lung crackles noted."
     )
 
-    pred = await pr.predict_multimodal(req)
+    pred = pr.predict_multimodal(req)
 
     assert pred.status == "success"
     assert "tabular" in pred.modalities_used
@@ -205,10 +202,9 @@ def test_sbar_report_generation():
     assert len(report.sbar.recommendation) > 10
 
 
-@pytest.mark.asyncio
-async def test_models_status():
+def test_models_status():
     """Verify models status endpoint returns accurate diagnostics."""
-    status = await pr.models_status()
+    status = pr.models_status()
 
     assert status.status == "operational"
     assert status.active_models["lightgbm"] is True
@@ -236,8 +232,7 @@ def test_tabular_integration_module():
     assert not torch.isnan(h_tab).any(), "NaNs detected in tabular representation"
 
 
-@pytest.mark.asyncio
-async def test_explain_shap_and_integrated_gradients():
+def test_explain_shap_and_integrated_gradients():
     """Verify SHAP TreeExplainer and ClinicalBERT Integrated Gradients token attribution."""
     req = PredictRequest(
         vitals=VitalsInput(heartRate=125.0, bpSystolic=85.0, spo2=89.0, respiratoryRate=26.0, temperature=102.2),
@@ -247,7 +242,7 @@ async def test_explain_shap_and_integrated_gradients():
         clinical_text="Patient admitted in septic shock. Lactate refractory to fluid resuscitation."
     )
 
-    explanation = await get_shap_explanation(req)
+    explanation = get_shap_explanation(req)
 
     assert explanation.status == "success"
     assert len(explanation.explanations) > 0, "Tabular SHAP explanations should not be empty"

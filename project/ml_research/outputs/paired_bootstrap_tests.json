@@ -1,0 +1,34 @@
+{
+  "delta_auroc_ensemble_vs_lightgbm": {
+    "point_diff": -0.0009,
+    "ci_95": [
+      -0.0048,
+      0.0029
+    ],
+    "statistically_significant": false
+  },
+  "delta_auprc_ensemble_vs_xgboost": {
+    "point_diff": -0.0177,
+    "ci_95": [
+      -0.0354,
+      0.0013
+    ],
+    "statistically_significant": false
+  },
+  "delta_brier_ft_calibrated_vs_raw": {
+    "point_diff": -0.1112,
+    "ci_95": [
+      -0.1184,
+      -0.1035
+    ],
+    "statistically_significant": true
+  },
+  "delta_brier_mm_calibrated_vs_raw": {
+    "point_diff": -0.0793,
+    "ci_95": [
+      -0.0852,
+      -0.0733
+    ],
+    "statistically_significant": true
+  }
+}

@@ -168,7 +168,7 @@ def main():
     # 4. Extract Tabular Representations & XGBoost Scores
     def get_rep_and_xgb(X_df):
         # Preprocess for FT-Transformer
-        num_vals = imputer.transform(X_df[num_cols].values)
+        num_vals = imputer.transform(X_df[num_cols])
         num_scaled = scaler.transform(num_vals)
         cat_vals = X_df[cat_cols].fillna(0).astype(int).values
 

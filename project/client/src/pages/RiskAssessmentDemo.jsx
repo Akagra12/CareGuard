@@ -1,20 +1,26 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import HeaderNav from '../components/HeaderNav';
 import {
   Activity,
   AlertTriangle,
-  Check,
   CheckCircle2,
-  Copy,
-  FileCode,
+  ChevronDown,
+  ChevronUp,
   FileSpreadsheet,
   FileText,
+  History,
   Info,
+  ListChecks,
+  Printer,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Stethoscope,
-  TrendingUp
+  Upload,
+  User,
+  X
 } from 'lucide-react';
 import api from '../services/api';
 import {
@@ -24,125 +30,216 @@ import {
   parseJsonFile,
   parseTextFile,
 } from '../utils/fileParsers';
-import ShapChart from '../components/ShapChart';
+
+// Clinical Precautions Grounded in Sepsis Screening Risk Category
+const CLINICAL_PRECAUTIONS = {
+  low: {
+    title: 'Low Risk Clinical Precautions',
+    badge: 'LOW RISK PRECAUTIONS',
+    color: '#34d399',
+    bg: 'rgba(16, 185, 129, 0.08)',
+    border: 'rgba(16, 185, 129, 0.3)',
+    items: [
+      'Review current patient observations.',
+      'Continue routine clinical assessment.',
+      'Reassess if symptoms change.',
+      'Seek clinical review if new warning signs appear.',
+    ],
+  },
+  moderate: {
+    title: 'Moderate Risk Clinical Precautions',
+    badge: 'MODERATE RISK PRECAUTIONS',
+    color: '#fbbf24',
+    bg: 'rgba(245, 158, 11, 0.08)',
+    border: 'rgba(245, 158, 11, 0.3)',
+    items: [
+      'Arrange timely clinician review.',
+      'Repeat relevant vital signs as clinically appropriate.',
+      'Review laboratory findings and clinical notes.',
+      'Watch for signs of deterioration under clinical supervision.',
+      'Escalate if the patient\'s condition worsens.',
+    ],
+  },
+  high: {
+    title: 'High Risk Urgent Precautions',
+    badge: 'HIGH RISK URGENT PRECAUTIONS',
+    color: '#f87171',
+    bg: 'rgba(239, 68, 68, 0.08)',
+    border: 'rgba(239, 68, 68, 0.35)',
+    items: [
+      'Seek immediate clinical assessment.',
+      'Escalate urgently to the treating clinical team.',
+      'Evaluate for possible organ dysfunction.',
+      'Follow the institution\'s approved emergency and sepsis protocols.',
+      'Do not delay urgent care while waiting for another AI prediction.',
+    ],
+  },
+};
 
 export default function RiskAssessmentDemo() {
-  // 1. Patient Information
-  const [patientId, setPatientId] = useState('P-9021');
-  const [patientTimestamp, setPatientTimestamp] = useState('');
-  const [age, setAge] = useState(74);
-  const [gender, setGender] = useState('male'); // male | female | other
+  // Section A: Patient Information
+  const [patientId, setPatientId] = useState('PT-1042');
+  const [age, setAge] = useState(68);
+  const [gender, setGender] = useState('male');
 
-  // 2. Vitals
-  const [vitalsTab, setVitalsTab] = useState('manual'); // manual | upload
-  const [heartRate, setHeartRate] = useState(128);
-  const [bpSystolic, setBpSystolic] = useState(82);
-  const [bpDiastolic, setBpDiastolic] = useState(50);
-  const [spo2, setSpo2] = useState(89);
-  const [tempValue, setTempValue] = useState(102.5);
-  const [tempUnit, setTempUnit] = useState('F'); // F | C
-  const [respiratoryRate, setRespiratoryRate] = useState(28);
+  // Section B: Patient Medical Details (9 core features)
+  const [heartRate, setHeartRate] = useState('');
+  const [bpSystolic, setBpSystolic] = useState('');
+  const [bpDiastolic, setBpDiastolic] = useState('');
+  const [spo2, setSpo2] = useState('');
+  const [tempValue, setTempValue] = useState('');
+  const [tempUnit, setTempUnit] = useState('F'); // 'F' | 'C'
+  const [respiratoryRate, setRespiratoryRate] = useState('');
+  const [wbc, setWbc] = useState('');
+  const [creatinine, setCreatinine] = useState('');
+  const [lactate, setLactate] = useState('');
 
-  // 3. Laboratory Values
-  const [labsTab, setLabsTab] = useState('manual'); // manual | upload
-  const [wbc, setWbc] = useState(19.5);
-  const [creatinine, setCreatinine] = useState(2.4);
-  const [lactate, setLactate] = useState(4.8);
+  // Optional extended labs
+  const [showExtendedLabs, setShowExtendedLabs] = useState(false);
+  const [platelets, setPlatelets] = useState('');
+  const [bun, setBun] = useState('');
+  const [glucose, setGlucose] = useState('');
+  const [totalBilirubin, setTotalBilirubin] = useState('');
 
-  // 4. Clinical Notes
-  const [notesTab, setNotesTab] = useState('type'); // type | upload
-  const [clinicalText, setClinicalText] = useState(
-    'Patient presents in acute distress with high fever, refractory hypotension, tachycardia, and altered mental status. Suspected urosepsis with progression toward septic shock.'
-  );
+  // Section C: Clinical Notes
+  const [clinicalText, setClinicalText] = useState('');
+  const [isSyntheticNote, setIsSyntheticNote] = useState(false);
 
-  // File upload feedback messages
+  // Upload feedback messages
   const [vitalsUploadMsg, setVitalsUploadMsg] = useState('');
-  const [labsUploadMsg, setLabsUploadMsg] = useState('');
   const [notesUploadMsg, setNotesUploadMsg] = useState('');
 
-  // Validation errors
-  const [errors, setErrors] = useState({});
-
-  // Prediction execution state
+  // Execution state
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState('');
+  const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState('');
+  const [activePreset, setActivePreset] = useState(null);
+
+  // Results state
   const [result, setResult] = useState(null);
-  const [sbarReport, setSbarReport] = useState(null);
+  const [savedConsultationId, setSavedConsultationId] = useState(null);
   const [assessmentTimestamp, setAssessmentTimestamp] = useState(null);
+  const [showPrecautions, setShowPrecautions] = useState(false);
 
-  // Copy feedback state
-  const [copiedSbar, setCopiedSbar] = useState(false);
+  const resultsRef = useRef(null);
+  const location = useLocation();
 
-  // ----------------------------------------------------
-  // PRESET LOADERS
-  // ----------------------------------------------------
+  // Handle preloading patient data from Assessment History
+  useEffect(() => {
+    if (location.state?.preload) {
+      const p = location.state.preload;
+      if (p.patientId) setPatientId(p.patientId);
+      if (p.age !== undefined) setAge(p.age);
+      if (p.gender !== undefined) setGender(p.gender);
+      if (p.vitals) {
+        if (p.vitals.hr) setHeartRate(p.vitals.hr);
+        if (p.vitals.sbp) setBpSystolic(p.vitals.sbp);
+        if (p.vitals.dbp) setBpDiastolic(p.vitals.dbp);
+        if (p.vitals.spo2) setSpo2(p.vitals.spo2);
+        if (p.vitals.temp) {
+          setTempValue(p.vitals.temp);
+          setTempUnit(p.vitals.temp > 45 ? 'F' : 'C');
+        }
+        if (p.vitals.resp) setRespiratoryRate(p.vitals.resp);
+      }
+      if (p.labs) {
+        if (p.labs.wbc) setWbc(p.labs.wbc);
+        if (p.labs.creatinine) setCreatinine(p.labs.creatinine);
+        if (p.labs.lactate) setLactate(p.labs.lactate);
+        if (p.labs.platelets) { setPlatelets(p.labs.platelets); setShowExtendedLabs(true); }
+        if (p.labs.bun) { setBun(p.labs.bun); setShowExtendedLabs(true); }
+        if (p.labs.glucose) { setGlucose(p.labs.glucose); setShowExtendedLabs(true); }
+      }
+      if (p.clinicalText) {
+        setClinicalText(p.clinicalText);
+        setIsSyntheticNote(!!p.isSyntheticNote);
+      }
+      setErrors({});
+      setApiError('');
+    }
+  }, [location.state]);
+
+  // Auto-calculated Mean Arterial Pressure (MAP)
+  const calculatedMap = (Number(bpSystolic) && Number(bpDiastolic))
+    ? Math.round((Number(bpSystolic) + 2 * Number(bpDiastolic)) / 3)
+    : null;
+
+  // -------------------------------------------------------------------------
+  // CLINICAL DEMONSTRATION PRESETS
+  // -------------------------------------------------------------------------
   const loadPreset = (presetType) => {
-    // Clear out any previous results to prevent stale displays
     setErrors({});
     setApiError('');
-    setResult(null);
-    setSbarReport(null);
-    setAssessmentTimestamp(null);
-    setPatientTimestamp('');
+    setVitalsUploadMsg('');
+    setNotesUploadMsg('');
+    setActivePreset(presetType);
 
-    if (presetType === 'septic') {
-      setPatientId('P-9021');
-      setAge(74);
-      setGender('male');
-      setHeartRate(128);
-      setBpSystolic(82);
-      setBpDiastolic(50);
-      setSpo2(89);
-      setTempValue(102.5);
-      setTempUnit('F');
-      setRespiratoryRate(28);
-      setWbc(19.5);
-      setCreatinine(2.4);
-      setLactate(4.8);
-      setClinicalText(
-        'Patient presents in acute distress with high fever, refractory hypotension, tachycardia, and altered mental status. Suspected urosepsis with progression toward septic shock.'
-      );
-    } else if (presetType === 'borderline') {
-      setPatientId('P-4105');
-      setAge(58);
-      setGender('female');
-      setHeartRate(104);
-      setBpSystolic(106);
-      setBpDiastolic(66);
-      setSpo2(94);
-      setTempValue(100.4);
-      setTempUnit('F');
-      setRespiratoryRate(22);
-      setWbc(12.8);
-      setCreatinine(1.5);
-      setLactate(2.2);
-      setClinicalText(
-        'Patient reports progressive fatigue, productive cough, mild tachypnea and flank discomfort. Vital signs show mild tachycardia and borderline oxygen saturation.'
-      );
-    } else if (presetType === 'healthy') {
-      setPatientId('P-1042');
+    if (presetType === 'healthy') {
+      setPatientId('PT-HEALTHY-01');
       setAge(34);
       setGender('female');
       setHeartRate(72);
-      setBpSystolic(120);
-      setBpDiastolic(80);
+      setBpSystolic(118);
+      setBpDiastolic(76);
       setSpo2(99);
       setTempValue(98.6);
       setTempUnit('F');
-      setRespiratoryRate(15);
-      setWbc(6.5);
-      setCreatinine(0.9);
-      setLactate(1.0);
-      setClinicalText(
-        'Patient alert and oriented x 4. Denies acute distress, chest pain or shortness of breath. Bedside vital signs and laboratory evaluation unremarkable.'
-      );
+      setRespiratoryRate(14);
+      setWbc(6.4);
+      setCreatinine(0.85);
+      setLactate(1.1);
+      setPlatelets(245);
+      setBun(12);
+      setGlucose(92);
+      setTotalBilirubin(0.6);
+      setClinicalText('Patient alert and oriented. Denies fever, no cough, no urinary symptoms. Physical examination unremarkable.');
+      setIsSyntheticNote(true);
+    } else if (presetType === 'moderate') {
+      setPatientId('PT-MODERATE-02');
+      setAge(58);
+      setGender('male');
+      setHeartRate(96);
+      setBpSystolic(114);
+      setBpDiastolic(72);
+      setSpo2(96);
+      setTempValue(100.6);
+      setTempUnit('F');
+      setRespiratoryRate(20);
+      setWbc(12.2);
+      setCreatinine(1.15);
+      setLactate(1.3);
+      setPlatelets(180);
+      setBun(20);
+      setGlucose(120);
+      setTotalBilirubin(0.9);
+      setClinicalText('Patient presents with fever, cough and mild shortness of breath over past 24 hours. Decreased oral intake.');
+      setIsSyntheticNote(true);
+    } else if (presetType === 'critical') {
+      setPatientId('PT-CRITICAL-03');
+      setAge(75);
+      setGender('male');
+      setHeartRate(126);
+      setBpSystolic(82);
+      setBpDiastolic(48);
+      setSpo2(89);
+      setTempValue(102.8);
+      setTempUnit('F');
+      setRespiratoryRate(28);
+      setWbc(22.0);
+      setCreatinine(2.8);
+      setLactate(4.2);
+      setPlatelets(85);
+      setBun(42);
+      setGlucose(195);
+      setTotalBilirubin(2.1);
+      setClinicalText('Acutely ill patient with profound hypotension, lethargy, rapid breathing, and mottled extremities. Suspected acute circulatory collapse.');
+      setIsSyntheticNote(true);
     }
   };
 
-  const handleClear = () => {
-    setPatientId('');
-    setPatientTimestamp('');
+  const handleClearForm = () => {
+    setPatientId('PT-' + Math.floor(1000 + Math.random() * 9000));
     setAge('');
     setGender('male');
     setHeartRate('');
@@ -150,69 +247,34 @@ export default function RiskAssessmentDemo() {
     setBpDiastolic('');
     setSpo2('');
     setTempValue('');
+    setTempUnit('F');
     setRespiratoryRate('');
     setWbc('');
     setCreatinine('');
     setLactate('');
+    setPlatelets('');
+    setBun('');
+    setGlucose('');
+    setTotalBilirubin('');
     setClinicalText('');
+    setIsSyntheticNote(false);
+    setVitalsUploadMsg('');
+    setNotesUploadMsg('');
     setErrors({});
     setApiError('');
     setResult(null);
-    setSbarReport(null);
-    setAssessmentTimestamp(null);
-    setVitalsUploadMsg('');
-    setLabsUploadMsg('');
-    setNotesUploadMsg('');
+    setSavedConsultationId(null);
+    setActivePreset(null);
   };
 
-  // ----------------------------------------------------
+  // -------------------------------------------------------------------------
   // FILE UPLOAD HANDLERS
-  // ----------------------------------------------------
-  const handleVitalsFileUpload = async (e) => {
+  // -------------------------------------------------------------------------
+  const handleMedicalFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setVitalsUploadMsg('');
-    setErrors((prev) => ({ ...prev, vitalsFile: null }));
-
-    try {
-      const row = await parseExcelOrCsv(file);
-      const parsed = extractVitalsFromRow(row);
-      const vitalsObj = parsed.vitals || parsed;
-
-      if (!vitalsObj || Object.keys(vitalsObj).length === 0) {
-        throw new Error('No recognized vitals columns found in file. Expected heartRate, bpSystolic, bpDiastolic, spo2, temperature, respiratoryRate.');
-      }
-
-      if (vitalsObj.heartRate !== undefined) setHeartRate(vitalsObj.heartRate);
-      if (vitalsObj.bpSystolic !== undefined) setBpSystolic(vitalsObj.bpSystolic);
-      if (vitalsObj.bpDiastolic !== undefined) setBpDiastolic(vitalsObj.bpDiastolic);
-      if (vitalsObj.spo2 !== undefined) setSpo2(vitalsObj.spo2);
-      if (vitalsObj.temperature !== undefined) {
-        setTempValue(vitalsObj.temperature);
-        setTempUnit(vitalsObj.temperature > 50 ? 'F' : 'C');
-      }
-      if (vitalsObj.respiratoryRate !== undefined) setRespiratoryRate(vitalsObj.respiratoryRate);
-
-      if (parsed.age !== undefined && !isNaN(Number(parsed.age))) setAge(Number(parsed.age));
-      if (parsed.gender !== undefined) {
-        const gStr = String(parsed.gender).toLowerCase();
-        if (gStr.includes('f') || gStr === '0') setGender('female');
-        else if (gStr.includes('m') || gStr === '1') setGender('male');
-      }
-      if (parsed.patientId) setPatientId(String(parsed.patientId));
-      if (parsed.timestamp) setPatientTimestamp(String(parsed.timestamp));
-
-      setVitalsUploadMsg(`Loaded: ${file.name}${parsed.patientId ? ` · Patient: ${parsed.patientId}` : ''}`);
-    } catch (err) {
-      setErrors((prev) => ({ ...prev, vitalsFile: err.message }));
-    }
-  };
-
-  const handleLabsFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setLabsUploadMsg('');
-    setErrors((prev) => ({ ...prev, labsFile: null }));
+    setErrors((prev) => ({ ...prev, medicalFile: null }));
 
     try {
       let rawData = {};
@@ -221,27 +283,47 @@ export default function RiskAssessmentDemo() {
       } else {
         rawData = await parseExcelOrCsv(file);
       }
-      const parsed = extractLabsFromRow(rawData);
-      const labsObj = parsed.labs || parsed;
 
-      if (!labsObj || Object.keys(labsObj).length === 0) {
-        throw new Error('No recognized lab columns found in file. Expected wbc, creatinine, lactate.');
+      const vitalsParsed = extractVitalsFromRow(rawData);
+      const vObj = vitalsParsed.vitals || vitalsParsed;
+      const labsParsed = extractLabsFromRow(rawData);
+      const lObj = labsParsed.labs || labsParsed;
+
+      let populatedCount = 0;
+
+      if (vObj.heartRate !== undefined) { setHeartRate(vObj.heartRate); populatedCount++; }
+      if (vObj.bpSystolic !== undefined) { setBpSystolic(vObj.bpSystolic); populatedCount++; }
+      if (vObj.bpDiastolic !== undefined) { setBpDiastolic(vObj.bpDiastolic); populatedCount++; }
+      if (vObj.spo2 !== undefined) { setSpo2(vObj.spo2); populatedCount++; }
+      if (vObj.temperature !== undefined) {
+        setTempValue(vObj.temperature);
+        setTempUnit(vObj.temperature > 50 ? 'F' : 'C');
+        populatedCount++;
+      }
+      if (vObj.respiratoryRate !== undefined) { setRespiratoryRate(vObj.respiratoryRate); populatedCount++; }
+
+      if (lObj.wbc !== undefined) { setWbc(lObj.wbc); populatedCount++; }
+      if (lObj.creatinine !== undefined) { setCreatinine(lObj.creatinine); populatedCount++; }
+      if (lObj.lactate !== undefined) { setLactate(lObj.lactate); populatedCount++; }
+      if (lObj.platelets !== undefined) { setPlatelets(lObj.platelets); setShowExtendedLabs(true); }
+      if (lObj.bun !== undefined) { setBun(lObj.bun); setShowExtendedLabs(true); }
+      if (lObj.glucose !== undefined) { setGlucose(lObj.glucose); setShowExtendedLabs(true); }
+
+      if (vitalsParsed.age !== undefined && !isNaN(Number(vitalsParsed.age))) setAge(Number(vitalsParsed.age));
+      if (vitalsParsed.gender !== undefined) {
+        const gStr = String(vitalsParsed.gender).toLowerCase();
+        if (gStr.includes('f') || gStr === '0') setGender('female');
+        else if (gStr.includes('m') || gStr === '1') setGender('male');
+      }
+      if (vitalsParsed.patientId) setPatientId(String(vitalsParsed.patientId));
+
+      if (populatedCount === 0) {
+        throw new Error('No recognized vitals or lab columns found in spreadsheet.');
       }
 
-      if (labsObj.wbc !== undefined) setWbc(labsObj.wbc);
-      if (labsObj.creatinine !== undefined) setCreatinine(labsObj.creatinine);
-      if (labsObj.lactate !== undefined) setLactate(labsObj.lactate);
-
-      if (parsed.patientId && (!patientId || patientId === 'P-9021')) {
-        setPatientId(String(parsed.patientId));
-      }
-      if (parsed.timestamp && !patientTimestamp) {
-        setPatientTimestamp(String(parsed.timestamp));
-      }
-
-      setLabsUploadMsg(`Loaded: ${file.name}${parsed.patientId ? ` · Patient: ${parsed.patientId}` : ''}`);
+      setVitalsUploadMsg(`Successfully loaded ${populatedCount} measurements from ${file.name}`);
     } catch (err) {
-      setErrors((prev) => ({ ...prev, labsFile: err.message }));
+      setErrors((prev) => ({ ...prev, medicalFile: err.message }));
     }
   };
 
@@ -261,1363 +343,1302 @@ export default function RiskAssessmentDemo() {
       }
 
       setClinicalText(text.trim());
-      setNotesUploadMsg(`Loaded: ${file.name}`);
+      setIsSyntheticNote(false);
+      setNotesUploadMsg(`Loaded notes from: ${file.name}`);
     } catch (err) {
       setErrors((prev) => ({ ...prev, notesFile: err.message }));
     }
   };
 
-  // ----------------------------------------------------
-  // DATA VALIDATION
-  // ----------------------------------------------------
-  const validateForm = () => {
+  // -------------------------------------------------------------------------
+  // VALIDATION
+  // -------------------------------------------------------------------------
+  const validateInputs = () => {
     const errs = {};
 
-    if (!patientId || !patientId.trim()) {
-      errs.patientId = 'Please enter a Patient ID.';
-    }
-
+    if (!patientId || !patientId.trim()) errs.patientId = 'Patient ID is required.';
     const ageNum = Number(age);
-    if (isNaN(ageNum) || ageNum < 1 || ageNum > 120) {
-      errs.age = 'Please enter a valid age between 1 and 120.';
+    if (!age || isNaN(ageNum) || ageNum < 1 || ageNum > 120) {
+      errs.age = 'Enter a valid age (1 - 120).';
     }
 
     const hrNum = Number(heartRate);
-    if (isNaN(hrNum) || hrNum < 30 || hrNum > 250) {
-      errs.heartRate = 'Please enter a valid heart rate (30 - 250 bpm).';
+    if (!heartRate || isNaN(hrNum) || hrNum < 30 || hrNum > 250) {
+      errs.heartRate = 'Valid HR required (30 - 250 bpm).';
     }
 
     const sbpNum = Number(bpSystolic);
-    if (isNaN(sbpNum) || sbpNum < 40 || sbpNum > 260) {
-      errs.bpSystolic = 'Please enter a valid systolic BP (40 - 260 mmHg).';
+    if (!bpSystolic || isNaN(sbpNum) || sbpNum < 40 || sbpNum > 260) {
+      errs.bpSystolic = 'Valid SBP required (40 - 260 mmHg).';
     }
 
     const dbpNum = Number(bpDiastolic);
-    if (isNaN(dbpNum) || dbpNum < 20 || dbpNum > 180) {
-      errs.bpDiastolic = 'Please enter a valid diastolic BP (20 - 180 mmHg).';
+    if (!bpDiastolic || isNaN(dbpNum) || dbpNum < 20 || dbpNum > 180) {
+      errs.bpDiastolic = 'Valid DBP required (20 - 180 mmHg).';
     }
 
     const spo2Num = Number(spo2);
-    if (isNaN(spo2Num) || spo2Num < 50 || spo2Num > 100) {
-      errs.spo2 = 'Please enter a valid SpO₂ percentage (50 - 100%).';
+    if (!spo2 || isNaN(spo2Num) || spo2Num < 50 || spo2Num > 100) {
+      errs.spo2 = 'Valid SpO₂ required (50 - 100%).';
     }
 
     const tempNum = Number(tempValue);
-    if (isNaN(tempNum)) {
-      errs.tempValue = 'Please enter a valid temperature.';
+    if (!tempValue || isNaN(tempNum)) {
+      errs.tempValue = 'Temperature is required.';
     } else {
       if (tempUnit === 'F' && (tempNum < 85 || tempNum > 115)) {
-        errs.tempValue = 'Temperature in °F should typically be between 85°F and 115°F.';
+        errs.tempValue = 'Temp in °F should be 85 - 115°F.';
       } else if (tempUnit === 'C' && (tempNum < 29 || tempNum > 45)) {
-        errs.tempValue = 'Temperature in °C should typically be between 29°C and 45°C.';
+        errs.tempValue = 'Temp in °C should be 29 - 45°C.';
       }
     }
 
     const rrNum = Number(respiratoryRate);
-    if (isNaN(rrNum) || rrNum < 4 || rrNum > 60) {
-      errs.respiratoryRate = 'Please enter a valid respiratory rate (4 - 60 /min).';
+    if (!respiratoryRate || isNaN(rrNum) || rrNum < 4 || rrNum > 60) {
+      errs.respiratoryRate = 'Valid RR required (4 - 60 /min).';
     }
 
     const wbcNum = Number(wbc);
-    if (isNaN(wbcNum) || wbcNum <= 0) {
-      errs.wbc = 'Please enter a valid WBC count (> 0).';
+    if (!wbc || isNaN(wbcNum) || wbcNum <= 0) {
+      errs.wbc = 'Valid WBC count required (> 0).';
     }
 
     const creatNum = Number(creatinine);
-    if (isNaN(creatNum) || creatNum <= 0) {
-      errs.creatinine = 'Please enter a valid Creatinine level (> 0).';
+    if (!creatinine || isNaN(creatNum) || creatNum <= 0) {
+      errs.creatinine = 'Valid Creatinine required (> 0).';
     }
 
     const lacNum = Number(lactate);
-    if (isNaN(lacNum) || lacNum <= 0) {
-      errs.lactate = 'Please enter a valid Lactate level (> 0).';
+    if (!lactate || isNaN(lacNum) || lacNum <= 0) {
+      errs.lactate = 'Valid Lactate required (> 0).';
     }
 
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
-  const getNormalizedTemperature = () => {
+  const getNormalizedTempCelsius = () => {
     const val = Number(tempValue);
-    if (isNaN(val)) return 98.6;
-    if (tempUnit === 'C') {
-      return Number(((val * 9) / 5 + 32).toFixed(1));
+    if (isNaN(val)) return 37.0;
+    if (tempUnit === 'F') {
+      return Number(((val - 32) * 5 / 9).toFixed(2));
     }
     return val;
   };
 
-  // ----------------------------------------------------
-  // RUN RISK ASSESSMENT
-  // ----------------------------------------------------
-  const handleRunAssessment = async () => {
+  // -------------------------------------------------------------------------
+  // PREDICT PATIENT RISK (CORE ACTION)
+  // -------------------------------------------------------------------------
+  const handlePredictPatientRisk = async () => {
     setApiError('');
-    if (!validateForm()) {
+    if (!validateInputs()) {
       return;
     }
 
-    // Explicitly reset result and timestamp to ensure no stale data displays
     setResult(null);
-    setSbarReport(null);
-    setAssessmentTimestamp(null);
+    setSavedConsultationId(null);
     setLoading(true);
+    setLoadingStep('Evaluating patient measurements through multimodal neural architecture...');
 
-    const normTemp = getNormalizedTemperature();
-    const genderNumeric = gender === 'female' ? 0 : 1;
+    const tempC = getNormalizedTempCelsius();
+    const tempF = tempUnit === 'F' ? Number(tempValue) : Number(((tempC * 9 / 5) + 32).toFixed(1));
 
-    const normalizedPayload = {
+    const payload = {
       patientId: patientId.trim(),
       age: Number(age),
-      gender: genderNumeric,
+      gender: gender === 'female' ? 0 : 1,
       vitals: {
         heartRate: Number(heartRate),
         bpSystolic: Number(bpSystolic),
         bpDiastolic: Number(bpDiastolic),
+        ...(calculatedMap ? { map: calculatedMap } : {}),
         spo2: Number(spo2),
-        temperature: normTemp,
+        temperature: tempF,
         respiratoryRate: Number(respiratoryRate),
       },
       labs: {
         wbc: Number(wbc),
         creatinine: Number(creatinine),
         lactate: Number(lactate),
+        ...(platelets ? { platelets: Number(platelets) } : {}),
+        ...(bun ? { bun: Number(bun) } : {}),
+        ...(glucose ? { glucose: Number(glucose) } : {}),
+        ...(totalBilirubin ? { total_bilirubin: Number(totalBilirubin) } : {}),
       },
       clinical_text: (clinicalText || '').trim(),
     };
 
     try {
-      setLoadingStep('Running Multimodal Cross-Attention Model (FT-Transformer + ClinicalBERT)...');
-      const predRes = await api.post('/dashboard/predict/multimodal', normalizedPayload);
-      const prediction = predRes.data?.prediction;
+      const res = await api.post('/dashboard/predict/multimodal', payload);
+      const prediction = res.data?.prediction;
 
       if (!prediction) {
-        throw new Error('Unexpected response format from AI service.');
+        throw new Error('Prediction service returned an empty or invalid response.');
       }
 
       setResult(prediction);
-      setAssessmentTimestamp(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ', ' + new Date().toLocaleDateString());
+      setSavedConsultationId(res.data?.consultationId || null);
+      setAssessmentTimestamp(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', ' + new Date().toLocaleDateString());
 
-      // SBAR Report Generation
-      setLoadingStep('Generating Patient-Friendly SBAR Clinical Summary...');
-      try {
-        const sbarRes = await api.post('/dashboard/reports/generate', {
-          patientId: patientId.trim(),
-          age: Number(age),
-          gender: gender,
-          vitals: normalizedPayload.vitals,
-          labs: normalizedPayload.labs,
-          riskScore: prediction.score,
-          riskLevel: prediction.level?.toUpperCase() || 'MODERATE',
-          topFactors: prediction.top_factors || [],
-          clinicalText: normalizedPayload.clinical_text,
-        });
-        setSbarReport(sbarRes.data?.sbar || null);
-      } catch (sbarErr) {
-        console.warn('SBAR generation non-fatal fallback:', sbarErr);
-        // Deterministic patient-friendly fallback SBAR
-        const acuity = prediction.level?.toUpperCase() || 'MODERATE';
-        const scorePct = (prediction.score * 100).toFixed(1);
-
-        const concerningList = [];
-        if (Number(heartRate) > 100) concerningList.push(`a fast heart rate of ${heartRate} beats per minute`);
-        if (Number(bpSystolic) < 90) concerningList.push(`low blood pressure (${bpSystolic}/${bpDiastolic} mmHg)`);
-        if (Number(spo2) < 93) concerningList.push(`a lower oxygen level of ${spo2}%`);
-        if (normTemp >= 100.4) concerningList.push(`a fever (${tempValue}°${tempUnit})`);
-        if (Number(lactate) > 2.0) concerningList.push(`elevated blood lactate (${lactate} mmol/L)`);
-
-        const concerningText = concerningList.length > 0 ? `, including ${concerningList.join(', ')}` : '';
-
-        const bgPoints = [
-          `• Heart rate: ${heartRate} beats per minute (how fast the heart is beating).`,
-          `• Blood pressure: ${bpSystolic}/${bpDiastolic} mmHg (the pressure of blood flowing through the body).`,
-          `• Oxygen level (SpO₂): ${spo2}% (how much oxygen is being carried in the blood).`,
-          `• Body temperature: ${tempValue}°${tempUnit}.`,
-          `• Breathing rate: ${respiratoryRate} breaths per minute (respiratory rate).`,
-          `• White blood cell count (WBC): ${wbc} K/µL (cells that help the body fight infection).`,
-          `• Creatinine: ${creatinine} mg/dL (a blood measurement commonly used to assess kidney function).`,
-          `• Lactate: ${lactate} mmol/L (a substance measured in blood that helps assess physical stress or oxygen delivery).`,
-        ];
-        if (clinicalText && clinicalText.trim()) {
-          bgPoints.push(`• Clinical notes: "${clinicalText.trim()}"`);
-        }
-
-        const topFactorsText = (prediction.top_factors || []).length > 0
-          ? ` Key contributing factors identified by the screening model include: ${(prediction.top_factors || []).slice(0, 3).map(f => `${f.feature} (${f.value})`).join(', ')}.`
-          : '';
-
-        let recText = '';
-        if (acuity === 'HIGH' || acuity === 'CRITICAL') {
-          recText =
-            "1. Please share this report with your healthcare professional immediately for a full bedside checkup.\n" +
-            "2. If experiencing severe breathing difficulty, confusion, fainting, or rapidly worsening symptoms, seek emergency medical care immediately.\n" +
-            "3. Follow your healthcare team's instructions regarding continuous vital sign monitoring and repeat laboratory tests.";
-        } else if (acuity === 'MODERATE') {
-          recText =
-            "1. Please share this report with a doctor or nurse for clinical review within the next 1 to 2 hours.\n" +
-            "2. Continue monitoring vital signs and watch closely for any changing or worsening symptoms.\n" +
-            "3. If new symptoms emerge, such as severe chills, dizziness, or shortness of breath, seek prompt medical care.";
-        } else {
-          recText =
-            "1. Share this report with your healthcare professional during routine checkups.\n" +
-            "2. Continue standard monitoring as recommended by your care team.\n" +
-            "3. Remember that a low score does not guarantee the absence of infection. If the patient feels unwell or symptoms worsen, seek professional medical advice promptly.";
-        }
-
-        setSbarReport({
-          situation: `Patient ${patientId.trim()}'s current screening shows a calibrated risk probability of ${scorePct}% (${acuity} risk category)${concerningText}. The screening model has flagged a potential risk that needs review by a doctor or nurse.`,
-          background: `Relevant patient measurements recorded for this assessment:\n${bgPoints.join('\n')}`,
-          assessment: `The HealthGuard AI screening model evaluated the patient's vitals and laboratory results, assigning a calibrated probability of ${scorePct}% (${acuity} risk category).${topFactorsText} Please note: This is an early screening alert, NOT a confirmed diagnosis. This tool cannot confirm or rule out sepsis or any medical condition.`,
-          recommendation: recText,
-        });
-      }
+      // Scroll to results
+      setTimeout(() => {
+        resultsRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 100);
     } catch (err) {
-      console.error('Assessment execution failed:', err);
-      if (err.code === 'ECONNREFUSED' || err.message?.includes('Network Error')) {
-        setApiError('AI service is currently unavailable. Please make sure the FastAPI and backend services are running.');
-      } else {
-        setApiError(err.response?.data?.error || err.message || 'Prediction failed. Please check inputs and try again.');
-      }
+      console.error('[CareGuard] Prediction error:', err);
+      const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'AI Prediction service unavailable.';
+      setApiError(msg);
     } finally {
       setLoading(false);
       setLoadingStep('');
     }
   };
 
-  // ----------------------------------------------------
-  // COPY SBAR TO CLIPBOARD
-  // ----------------------------------------------------
-  const handleCopySbar = () => {
-    if (!sbarReport) return;
-    const sbarText = `================================================================================
-HEALTHGUARD AI — PATIENT-FRIENDLY CLINICAL SCREENING REPORT
-================================================================================
-Patient ID: ${patientId || 'N/A'}${patientTimestamp ? ` | Recorded: ${patientTimestamp}` : ''}
-Calibrated Risk Probability: ${result ? (result.score * 100).toFixed(1) + '%' : 'N/A'} (${result?.level?.toUpperCase() || ''})
-Assessment Date & Time: ${assessmentTimestamp || new Date().toLocaleString()}
-
-[S] — SITUATION (What is happening?)
-${sbarReport.situation || ''}
-
-[B] — BACKGROUND (What information do we have?)
-${sbarReport.background || ''}
-
-[A] — ASSESSMENT (What does the screening indicate?)
-${sbarReport.assessment || ''}
-
-[R] — RECOMMENDATION (What should happen next?)
-${sbarReport.recommendation || ''}
-
---------------------------------------------------------------------------------
-WHAT DOES THIS REPORT MEAN?
-1. AI-Assisted Screening Alert: This is an AI screening result designed to help medical staff and patients notice early warning signs.
-2. Not a Confirmed Diagnosis: This tool cannot diagnose sepsis or any condition. Only a qualified doctor can make a diagnosis after clinical examination.
-3. Holistic Clinical Review: A healthcare professional must interpret this result alongside actual symptoms and medical history.
-4. Low Risk Is Not a Guarantee: A low risk score means current readings did not trigger high-risk flags, but does not guarantee the patient is free from infection. Always seek medical care if symptoms worsen.
-
-Notice: HealthGuard AI is an investigational AI prototype for education and research. It does NOT replace professional clinical judgment.
-================================================================================`;
-
-    const triggerSuccess = () => {
-      setCopiedSbar(true);
-      setTimeout(() => setCopiedSbar(false), 3000);
-    };
-
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(sbarText)
-        .then(triggerSuccess)
-        .catch(() => {
-          fallbackCopyText(sbarText);
-          triggerSuccess();
-        });
-    } else {
-      fallbackCopyText(sbarText);
-      triggerSuccess();
-    }
-  };
-
-  const fallbackCopyText = (text) => {
-    try {
-      const textArea = document.createElement('textarea');
-      textArea.value = text;
-      textArea.style.position = 'fixed';
-      textArea.style.left = '-999999px';
-      textArea.style.top = '-999999px';
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textArea);
-    } catch (err) {
-      console.warn('Fallback copy failed:', err);
-    }
-  };
-
-  const getRiskCategoryBadge = (score) => {
-    const s = Number(score);
-    if (s >= 0.35) {
-      return { label: 'HIGH RISK', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.15)', border: '#ef4444' };
-    }
-    if (s >= 0.15) {
-      return { label: 'MODERATE RISK', color: '#eab308', bg: 'rgba(234, 179, 8, 0.15)', border: '#eab308' };
-    }
-    return { label: 'LOW RISK', color: '#22c55e', bg: 'rgba(34, 197, 94, 0.15)', border: '#22c55e' };
-  };
-
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-base)', color: 'var(--text-primary)', paddingBottom: 80 }}>
-      {/* Unified Top Navigation */}
+    <div style={{ minHeight: '100vh', background: 'var(--bg-base, #0b1120)', color: 'var(--text-primary, #f8fafc)', paddingBottom: 60 }}>
       <HeaderNav />
 
-      <main style={{ maxWidth: 1200, margin: '28px auto', padding: '0 24px' }}>
-        {/* Subtitle Banner */}
-        <div
-          style={{
-            marginBottom: 22,
-            padding: '14px 20px',
-            background: 'rgba(15, 23, 42, 0.7)',
-            borderRadius: 14,
-            border: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-          }}
-        >
-          <div style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
-            AI-assisted early risk screening using patient vitals, laboratory values, and clinical notes.
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-            <Info size={15} />
-            PhysioNet ICU 40,336 Patient Benchmark Cohort
-          </div>
-        </div>
-
-        {/* Quick Demo Preset Loaders */}
-        <div
-          style={{
-            marginBottom: 26,
-            padding: '16px 20px',
-            background: 'var(--bg-surface)',
-            borderRadius: 14,
-            border: '1px solid rgba(59, 130, 246, 0.25)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 14,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Sparkles size={18} color="#60a5fa" />
-            <span style={{ fontSize: '0.92rem', fontWeight: 700, color: '#ffffff' }}>
-              Quick Demo Presets:
-            </span>
+      <main style={{ maxWidth: 960, margin: '24px auto', padding: '0 20px' }}>
+        {/* Page Title & Preset Bar */}
+        <div style={{ marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
+          <div>
+            <h1 style={{ fontSize: '1.85rem', fontWeight: 800, margin: '0 0 6px 0', color: '#ffffff', letterSpacing: '-0.02em' }}>
+              Patient Risk Assessment
+            </h1>
+            <p style={{ fontSize: '0.92rem', color: '#94a3b8', margin: 0 }}>
+              Enter patient measurements or load clinical records to predict sepsis risk and suspected conditions.
+            </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <button
-              onClick={() => loadPreset('septic')}
-              style={{
-                background: 'rgba(239, 68, 68, 0.15)',
-                color: '#f87171',
-                border: '1px solid rgba(239, 68, 68, 0.4)',
-                padding: '8px 16px',
-                borderRadius: 8,
-                fontSize: '0.86rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              🔴 Septic Shock (High Risk)
-            </button>
-
-            <button
-              onClick={() => loadPreset('borderline')}
-              style={{
-                background: 'rgba(234, 179, 8, 0.15)',
-                color: '#facc15',
-                border: '1px solid rgba(234, 179, 8, 0.4)',
-                padding: '8px 16px',
-                borderRadius: 8,
-                fontSize: '0.86rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              🟡 Borderline (Moderate Risk)
-            </button>
-
+          {/* Quick Demo Presets */}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>Demo Presets:</span>
             <button
               onClick={() => loadPreset('healthy')}
               style={{
-                background: 'rgba(34, 197, 94, 0.15)',
+                padding: '6px 12px',
+                borderRadius: 8,
+                background: activePreset === 'healthy' ? 'rgba(34, 197, 94, 0.25)' : 'rgba(34, 197, 94, 0.1)',
+                border: '1px solid rgba(34, 197, 94, 0.35)',
                 color: '#4ade80',
-                border: '1px solid rgba(34, 197, 94, 0.4)',
-                padding: '8px 16px',
-                borderRadius: 8,
-                fontSize: '0.86rem',
-                fontWeight: 700,
+                fontSize: '0.82rem',
+                fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
-              🟢 Healthy Baseline (Low Risk)
+              🟢 Healthy
             </button>
-
             <button
-              onClick={handleClear}
+              onClick={() => loadPreset('moderate')}
               style={{
-                background: 'var(--bg-glass)',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--border)',
-                padding: '8px 14px',
+                padding: '6px 12px',
                 borderRadius: 8,
-                fontSize: '0.86rem',
+                background: activePreset === 'moderate' ? 'rgba(234, 179, 8, 0.25)' : 'rgba(234, 179, 8, 0.1)',
+                border: '1px solid rgba(234, 179, 8, 0.35)',
+                color: '#facc15',
+                fontSize: '0.82rem',
+                fontWeight: 600,
                 cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
               }}
             >
-              <RefreshCw size={14} />
-              Clear Form
+              🟡 Moderate Sepsis
+            </button>
+            <button
+              onClick={() => loadPreset('critical')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 8,
+                background: activePreset === 'critical' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                color: '#f87171',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              🔴 Critical Shock
+            </button>
+            <button
+              onClick={handleClearForm}
+              title="Clear form"
+              style={{
+                padding: '6px 10px',
+                borderRadius: 8,
+                background: 'rgba(255, 255, 255, 0.05)',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                color: '#cbd5e1',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+              }}
+            >
+              Clear
             </button>
           </div>
         </div>
 
-        {/* Global Error Banner */}
+        {/* Global Error Notice if any */}
         {apiError && (
           <div
             style={{
               padding: '14px 18px',
-              borderRadius: 12,
-              background: 'rgba(239, 68, 68, 0.15)',
+              borderRadius: 10,
+              background: 'rgba(239, 68, 68, 0.12)',
               border: '1px solid rgba(239, 68, 68, 0.4)',
               color: '#fca5a5',
               fontSize: '0.9rem',
-              marginBottom: 24,
+              marginBottom: 20,
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'space-between',
               gap: 12,
             }}
           >
-            <AlertTriangle size={20} color="#ef4444" />
-            <div>{apiError}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <AlertTriangle size={18} color="#ef4444" />
+              <span>{apiError}</span>
+            </div>
+            <button
+              onClick={handlePredictPatientRisk}
+              style={{
+                padding: '5px 12px',
+                borderRadius: 6,
+                background: '#ef4444',
+                color: '#fff',
+                border: 'none',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Retry Prediction
+            </button>
           </div>
         )}
 
-        {/* ============================================================
-            INPUT GRIDS
-            ============================================================ */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20, marginBottom: 24 }}>
-          {/* 1. PATIENT INFORMATION */}
-          <div style={cardStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
-              <Stethoscope size={20} color="#38bdf8" />
-              <h2 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
-                1. Patient Information
-              </h2>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
-                <label style={labelStyle}>Patient ID</label>
-                <input
-                  type="text"
-                  value={patientId}
-                  onChange={(e) => setPatientId(e.target.value)}
-                  placeholder="e.g. P-9021"
-                  style={inputStyle(errors.patientId)}
-                />
-                {errors.patientId && <div style={errorStyle}>{errors.patientId}</div>}
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <div>
-                  <label style={labelStyle}>Age (years)</label>
-                  <input
-                    type="number"
-                    value={age}
-                    onChange={(e) => setAge(e.target.value)}
-                    placeholder="74"
-                    min="1"
-                    max="120"
-                    style={inputStyle(errors.age)}
-                  />
-                  {errors.age && <div style={errorStyle}>{errors.age}</div>}
-                </div>
-
-                <div>
-                  <label style={labelStyle}>Gender</label>
-                  <select
-                    value={gender}
-                    onChange={(e) => setGender(e.target.value)}
-                    style={inputStyle(false)}
-                  >
-                    <option value="male">Male</option>
-                    <option value="female">Female</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. VITALS INPUT */}
-          <div style={cardStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Activity size={20} color="#f43f5e" />
-                <h2 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
-                  2. Patient Vitals
-                </h2>
-              </div>
-
-              <div style={toggleContainerStyle}>
-                <button
-                  onClick={() => setVitalsTab('manual')}
-                  style={toggleButtonStyle(vitalsTab === 'manual')}
-                >
-                  Manual Entry
-                </button>
-                <button
-                  onClick={() => setVitalsTab('upload')}
-                  style={toggleButtonStyle(vitalsTab === 'upload')}
-                >
-                  Upload Excel
-                </button>
-              </div>
-            </div>
-
-            {vitalsTab === 'manual' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
-                <div>
-                  <label style={labelStyle}>Heart Rate (bpm)</label>
-                  <input
-                    type="number"
-                    value={heartRate}
-                    onChange={(e) => setHeartRate(e.target.value)}
-                    placeholder="128"
-                    style={inputStyle(errors.heartRate)}
-                  />
-                  {errors.heartRate && <div style={errorStyle}>{errors.heartRate}</div>}
-                </div>
-
-                <div>
-                  <label style={labelStyle}>Systolic BP (mmHg)</label>
-                  <input
-                    type="number"
-                    value={bpSystolic}
-                    onChange={(e) => setBpSystolic(e.target.value)}
-                    placeholder="82"
-                    style={inputStyle(errors.bpSystolic)}
-                  />
-                  {errors.bpSystolic && <div style={errorStyle}>{errors.bpSystolic}</div>}
-                </div>
-
-                <div>
-                  <label style={labelStyle}>Diastolic BP (mmHg)</label>
-                  <input
-                    type="number"
-                    value={bpDiastolic}
-                    onChange={(e) => setBpDiastolic(e.target.value)}
-                    placeholder="50"
-                    style={inputStyle(errors.bpDiastolic)}
-                  />
-                  {errors.bpDiastolic && <div style={errorStyle}>{errors.bpDiastolic}</div>}
-                </div>
-
-                <div>
-                  <label style={labelStyle}>SpO₂ (%)</label>
-                  <input
-                    type="number"
-                    value={spo2}
-                    onChange={(e) => setSpo2(e.target.value)}
-                    placeholder="89"
-                    style={inputStyle(errors.spo2)}
-                  />
-                  {errors.spo2 && <div style={errorStyle}>{errors.spo2}</div>}
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <label style={{ ...labelStyle, marginBottom: 0 }}>Temperature</label>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      <button
-                        type="button"
-                        onClick={() => setTempUnit('F')}
-                        style={unitButtonStyle(tempUnit === 'F')}
-                      >
-                        °F
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTempUnit('C')}
-                        style={unitButtonStyle(tempUnit === 'C')}
-                      >
-                        °C
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={tempValue}
-                    onChange={(e) => setTempValue(e.target.value)}
-                    placeholder={tempUnit === 'F' ? '102.5' : '39.2'}
-                    style={inputStyle(errors.tempValue)}
-                  />
-                  {errors.tempValue && <div style={errorStyle}>{errors.tempValue}</div>}
-                </div>
-
-                <div>
-                  <label style={labelStyle}>Respiratory Rate (/min)</label>
-                  <input
-                    type="number"
-                    value={respiratoryRate}
-                    onChange={(e) => setRespiratoryRate(e.target.value)}
-                    placeholder="28"
-                    style={inputStyle(errors.respiratoryRate)}
-                  />
-                  {errors.respiratoryRate && <div style={errorStyle}>{errors.respiratoryRate}</div>}
-                </div>
-              </div>
-            ) : (
-              <div style={uploadBoxStyle}>
-                <FileSpreadsheet size={32} color="#60a5fa" style={{ marginBottom: 8 }} />
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, marginBottom: 4 }}>Upload Vitals Spreadsheet</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                  Supports single-patient .xlsx, .xls, or .csv file
-                </div>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleVitalsFileUpload}
-                  style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}
-                />
-                {vitalsUploadMsg && (
-                  <div style={{ fontSize: '0.82rem', color: '#34d399', marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                    <CheckCircle2 size={15} /> {vitalsUploadMsg}
-                  </div>
-                )}
-                {errors.vitalsFile && <div style={{ ...errorStyle, marginTop: 10 }}>{errors.vitalsFile}</div>}
-              </div>
-            )}
-          </div>
-
-          {/* 3. LABORATORY VALUES */}
-          <div style={cardStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Activity size={20} color="#a855f7" />
-                <h2 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
-                  3. Laboratory Values
-                </h2>
-              </div>
-
-              <div style={toggleContainerStyle}>
-                <button
-                  onClick={() => setLabsTab('manual')}
-                  style={toggleButtonStyle(labsTab === 'manual')}
-                >
-                  Manual Entry
-                </button>
-                <button
-                  onClick={() => setLabsTab('upload')}
-                  style={toggleButtonStyle(labsTab === 'upload')}
-                >
-                  Upload File
-                </button>
-              </div>
-            </div>
-
-            {labsTab === 'manual' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div>
-                  <label style={labelStyle}>White Blood Cells — WBC (K/µL)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={wbc}
-                    onChange={(e) => setWbc(e.target.value)}
-                    placeholder="19.5"
-                    style={inputStyle(errors.wbc)}
-                  />
-                  {errors.wbc && <div style={errorStyle}>{errors.wbc}</div>}
-                </div>
-
-                <div>
-                  <label style={labelStyle}>Serum Creatinine (mg/dL)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={creatinine}
-                    onChange={(e) => setCreatinine(e.target.value)}
-                    placeholder="2.4"
-                    style={inputStyle(errors.creatinine)}
-                  />
-                  {errors.creatinine && <div style={errorStyle}>{errors.creatinine}</div>}
-                </div>
-
-                <div>
-                  <label style={labelStyle}>Blood Lactate (mmol/L)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={lactate}
-                    onChange={(e) => setLactate(e.target.value)}
-                    placeholder="4.8"
-                    style={inputStyle(errors.lactate)}
-                  />
-                  {errors.lactate && <div style={errorStyle}>{errors.lactate}</div>}
-                </div>
-              </div>
-            ) : (
-              <div style={uploadBoxStyle}>
-                <FileCode size={32} color="#a855f7" style={{ marginBottom: 8 }} />
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, marginBottom: 4 }}>Upload Laboratory File</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                  Supports Excel (.xlsx, .csv) or JSON format
-                </div>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv,.json"
-                  onChange={handleLabsFileUpload}
-                  style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}
-                />
-                {labsUploadMsg && (
-                  <div style={{ fontSize: '0.82rem', color: '#34d399', marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                    <CheckCircle2 size={15} /> {labsUploadMsg}
-                  </div>
-                )}
-                {errors.labsFile && <div style={{ ...errorStyle, marginTop: 10 }}>{errors.labsFile}</div>}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 4. CLINICAL NOTES SECTION */}
-        <div style={{ ...cardStyle, marginBottom: 28 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <FileText size={20} color="#38bdf8" />
-              <h2 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
-                4. Clinical Notes & Observations
-              </h2>
-            </div>
-
-            <div style={toggleContainerStyle}>
-              <button
-                onClick={() => setNotesTab('type')}
-                style={toggleButtonStyle(notesTab === 'type')}
-              >
-                Type Notes
-              </button>
-              <button
-                onClick={() => setNotesTab('upload')}
-                style={toggleButtonStyle(notesTab === 'upload')}
-              >
-                Upload TXT / JSON
-              </button>
-            </div>
-          </div>
-
-          {notesTab === 'type' ? (
+        {/* ================================================================= */}
+        {/* SECTION A: PATIENT INFORMATION */}
+        {/* ================================================================= */}
+        <section style={cardStyle}>
+          <div style={sectionHeaderStyle}>
+            <div style={badgeIconStyle('#3b82f6')}><User size={18} color="#60a5fa" /></div>
             <div>
-              <textarea
-                value={clinicalText}
-                onChange={(e) => setClinicalText(e.target.value)}
-                placeholder="Enter doctor impressions, nursing observations, clinical signs or prescriptions... (Optional: If omitted, zero-masking is applied)"
-                rows={4}
-                style={{
-                  width: '100%',
-                  padding: '12px 16px',
-                  borderRadius: 10,
-                  background: 'var(--bg-base)',
-                  border: '1px solid var(--border)',
-                  color: '#ffffff',
-                  fontSize: '0.92rem',
-                  lineHeight: 1.6,
-                  resize: 'vertical',
-                }}
+              <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0, color: '#ffffff' }}>
+                Section A: Patient Information
+              </h2>
+              <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '2px 0 0 0' }}>
+                Basic demographic identifiers for this evaluation encounter.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
+            <div>
+              <label style={labelStyle}>Patient ID *</label>
+              <input
+                type="text"
+                value={patientId}
+                onChange={(e) => setPatientId(e.target.value)}
+                placeholder="e.g. PT-1042"
+                style={inputStyle(errors.patientId)}
               />
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 6 }}>
-                Bio_ClinicalBERT encodes this natural language into a 768-dim sequence and cross-attends with bedside vitals.
+              {errors.patientId && <span style={errorTextStyle}>{errors.patientId}</span>}
+            </div>
+
+            <div>
+              <label style={labelStyle}>Patient Age (years) *</label>
+              <input
+                type="number"
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                placeholder="e.g. 68"
+                min="1"
+                max="120"
+                style={inputStyle(errors.age)}
+              />
+              {errors.age && <span style={errorTextStyle}>{errors.age}</span>}
+            </div>
+
+            <div>
+              <label style={labelStyle}>Biological Sex *</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setGender('male')}
+                  style={{
+                    flex: 1,
+                    padding: '9px 12px',
+                    borderRadius: 8,
+                    border: gender === 'male' ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.12)',
+                    background: gender === 'male' ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255,255,255,0.03)',
+                    color: gender === 'male' ? '#60a5fa' : '#94a3b8',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  Male
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGender('female')}
+                  style={{
+                    flex: 1,
+                    padding: '9px 12px',
+                    borderRadius: 8,
+                    border: gender === 'female' ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.12)',
+                    background: gender === 'female' ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255,255,255,0.03)',
+                    color: gender === 'female' ? '#60a5fa' : '#94a3b8',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  Female
+                </button>
               </div>
             </div>
-          ) : (
-            <div style={uploadBoxStyle}>
-              <FileText size={32} color="#38bdf8" style={{ marginBottom: 8 }} />
-              <div style={{ fontSize: '0.88rem', fontWeight: 700, marginBottom: 4 }}>Upload Clinical Note File</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                Supports plain text (.txt) or JSON format
+          </div>
+        </section>
+
+        {/* ================================================================= */}
+        {/* SECTION B: PATIENT MEDICAL DETAILS */}
+        {/* ================================================================= */}
+        <section style={cardStyle}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+            <div style={sectionHeaderStyle}>
+              <div style={badgeIconStyle('#10b981')}><Activity size={18} color="#34d399" /></div>
+              <div>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0, color: '#ffffff' }}>
+                  Section B: Patient Medical Details
+                </h2>
+                <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '2px 0 0 0' }}>
+                  Enter vital signs and core laboratory measurements manually or upload a medical record.
+                </p>
+              </div>
+            </div>
+
+            {/* File Upload Button for Medical Spreadsheet / JSON */}
+            <div>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '7px 14px',
+                  borderRadius: 8,
+                  background: 'rgba(59, 130, 246, 0.12)',
+                  border: '1px solid rgba(59, 130, 246, 0.3)',
+                  color: '#60a5fa',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Upload size={14} />
+                Upload Records (CSV / Excel / JSON)
+                <input
+                  type="file"
+                  accept=".csv, .xlsx, .xls, .json"
+                  onChange={handleMedicalFileUpload}
+                  style={{ display: 'none' }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Upload Status message */}
+          {vitalsUploadMsg && (
+            <div style={{ padding: '8px 12px', borderRadius: 6, background: 'rgba(34, 197, 94, 0.12)', border: '1px solid rgba(34, 197, 94, 0.3)', color: '#4ade80', fontSize: '0.82rem', marginBottom: 16 }}>
+              ✓ {vitalsUploadMsg}
+            </div>
+          )}
+          {errors.medicalFile && (
+            <div style={{ padding: '8px 12px', borderRadius: 6, background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', fontSize: '0.82rem', marginBottom: 16 }}>
+              ⚠ {errors.medicalFile}
+            </div>
+          )}
+
+          {/* 9 Core Medical Measurements Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16 }}>
+            {/* 1. Heart Rate */}
+            <div>
+              <label style={labelStyle}>Heart Rate (bpm) *</label>
+              <input
+                type="number"
+                value={heartRate}
+                onChange={(e) => setHeartRate(e.target.value)}
+                placeholder="Normal: 60 - 100"
+                style={inputStyle(errors.heartRate)}
+              />
+              {errors.heartRate && <span style={errorTextStyle}>{errors.heartRate}</span>}
+            </div>
+
+            {/* 2. Systolic BP */}
+            <div>
+              <label style={labelStyle}>Systolic Blood Pressure (mmHg) *</label>
+              <input
+                type="number"
+                value={bpSystolic}
+                onChange={(e) => setBpSystolic(e.target.value)}
+                placeholder="Normal: 90 - 120"
+                style={inputStyle(errors.bpSystolic)}
+              />
+              {errors.bpSystolic && <span style={errorTextStyle}>{errors.bpSystolic}</span>}
+            </div>
+
+            {/* 3. Diastolic BP + Live MAP */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label style={labelStyle}>Diastolic BP (mmHg) *</label>
+                {calculatedMap && (
+                  <span style={{ fontSize: '0.74rem', color: calculatedMap < 65 ? '#f87171' : '#60a5fa', fontWeight: 600 }}>
+                    MAP: {calculatedMap} mmHg
+                  </span>
+                )}
               </div>
               <input
-                type="file"
-                accept=".txt,.json"
-                onChange={handleNotesFileUpload}
-                style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}
+                type="number"
+                value={bpDiastolic}
+                onChange={(e) => setBpDiastolic(e.target.value)}
+                placeholder="Normal: 60 - 80"
+                style={inputStyle(errors.bpDiastolic)}
               />
-              {notesUploadMsg && (
-                <div style={{ fontSize: '0.82rem', color: '#34d399', marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                  <CheckCircle2 size={15} /> {notesUploadMsg}
+              {errors.bpDiastolic && <span style={errorTextStyle}>{errors.bpDiastolic}</span>}
+            </div>
+
+            {/* 4. Oxygen Saturation */}
+            <div>
+              <label style={labelStyle}>Oxygen Saturation (SpO₂ %) *</label>
+              <input
+                type="number"
+                value={spo2}
+                onChange={(e) => setSpo2(e.target.value)}
+                placeholder="Normal: 95 - 100"
+                style={inputStyle(errors.spo2)}
+              />
+              {errors.spo2 && <span style={errorTextStyle}>{errors.spo2}</span>}
+            </div>
+
+            {/* 5. Temperature with Unit Toggle */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label style={labelStyle}>Body Temperature *</label>
+                <div style={{ display: 'flex', gap: 2, background: 'rgba(255,255,255,0.06)', borderRadius: 4, padding: 2 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (tempUnit === 'C' && tempValue) {
+                        setTempValue(Number(((Number(tempValue) * 9 / 5) + 32).toFixed(1)));
+                      }
+                      setTempUnit('F');
+                    }}
+                    style={{
+                      border: 'none',
+                      background: tempUnit === 'F' ? '#3b82f6' : 'transparent',
+                      color: '#fff',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '2px 6px',
+                      borderRadius: 3,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    °F
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (tempUnit === 'F' && tempValue) {
+                        setTempValue(Number(((Number(tempValue) - 32) * 5 / 9).toFixed(1)));
+                      }
+                      setTempUnit('C');
+                    }}
+                    style={{
+                      border: 'none',
+                      background: tempUnit === 'C' ? '#3b82f6' : 'transparent',
+                      color: '#fff',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '2px 6px',
+                      borderRadius: 3,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    °C
+                  </button>
                 </div>
-              )}
-              {errors.notesFile && <div style={{ ...errorStyle, marginTop: 10 }}>{errors.notesFile}</div>}
+              </div>
+              <input
+                type="number"
+                step="0.1"
+                value={tempValue}
+                onChange={(e) => setTempValue(e.target.value)}
+                placeholder={tempUnit === 'F' ? 'Normal: 98.6 °F' : 'Normal: 37.0 °C'}
+                style={inputStyle(errors.tempValue)}
+              />
+              {errors.tempValue && <span style={errorTextStyle}>{errors.tempValue}</span>}
+            </div>
+
+            {/* 6. Respiratory Rate */}
+            <div>
+              <label style={labelStyle}>Respiratory Rate (breaths/min) *</label>
+              <input
+                type="number"
+                value={respiratoryRate}
+                onChange={(e) => setRespiratoryRate(e.target.value)}
+                placeholder="Normal: 12 - 20"
+                style={inputStyle(errors.respiratoryRate)}
+              />
+              {errors.respiratoryRate && <span style={errorTextStyle}>{errors.respiratoryRate}</span>}
+            </div>
+
+            {/* 7. WBC */}
+            <div>
+              <label style={labelStyle}>White Blood Cells (WBC K/µL) *</label>
+              <input
+                type="number"
+                step="0.1"
+                value={wbc}
+                onChange={(e) => setWbc(e.target.value)}
+                placeholder="Normal: 4.0 - 11.0"
+                style={inputStyle(errors.wbc)}
+              />
+              {errors.wbc && <span style={errorTextStyle}>{errors.wbc}</span>}
+            </div>
+
+            {/* 8. Serum Creatinine */}
+            <div>
+              <label style={labelStyle}>Serum Creatinine (mg/dL) *</label>
+              <input
+                type="number"
+                step="0.1"
+                value={creatinine}
+                onChange={(e) => setCreatinine(e.target.value)}
+                placeholder="Normal: 0.6 - 1.2"
+                style={inputStyle(errors.creatinine)}
+              />
+              {errors.creatinine && <span style={errorTextStyle}>{errors.creatinine}</span>}
+            </div>
+
+            {/* 9. Blood Lactate */}
+            <div>
+              <label style={labelStyle}>Blood Lactate (mmol/L) *</label>
+              <input
+                type="number"
+                step="0.1"
+                value={lactate}
+                onChange={(e) => setLactate(e.target.value)}
+                placeholder="Normal: 0.5 - 2.0"
+                style={inputStyle(errors.lactate)}
+              />
+              {errors.lactate && <span style={errorTextStyle}>{errors.lactate}</span>}
+            </div>
+          </div>
+
+          {/* Optional Extended Labs Toggle */}
+          <div style={{ marginTop: 14 }}>
+            <button
+              type="button"
+              onClick={() => setShowExtendedLabs(!showExtendedLabs)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                background: 'none',
+                border: 'none',
+                color: '#60a5fa',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                padding: '4px 0',
+              }}
+            >
+              {showExtendedLabs ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              {showExtendedLabs ? 'Hide Additional Clinical Labs' : 'Show Additional Clinical Labs (Platelets, BUN, Glucose, Bilirubin)'}
+            </button>
+
+            {showExtendedLabs && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14, marginTop: 12, padding: 14, background: 'rgba(0,0,0,0.2)', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
+                <div>
+                  <label style={labelStyle}>Platelets (K/µL)</label>
+                  <input
+                    type="number"
+                    value={platelets}
+                    onChange={(e) => setPlatelets(e.target.value)}
+                    placeholder="e.g. 250"
+                    style={inputStyle(false)}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>BUN (mg/dL)</label>
+                  <input
+                    type="number"
+                    value={bun}
+                    onChange={(e) => setBun(e.target.value)}
+                    placeholder="e.g. 15"
+                    style={inputStyle(false)}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Blood Glucose (mg/dL)</label>
+                  <input
+                    type="number"
+                    value={glucose}
+                    onChange={(e) => setGlucose(e.target.value)}
+                    placeholder="e.g. 100"
+                    style={inputStyle(false)}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Total Bilirubin (mg/dL)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={totalBilirubin}
+                    onChange={(e) => setTotalBilirubin(e.target.value)}
+                    placeholder="e.g. 0.8"
+                    style={inputStyle(false)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* ================================================================= */}
+        {/* SECTION C: CLINICAL NOTES */}
+        {/* ================================================================= */}
+        <section style={cardStyle}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+            <div style={sectionHeaderStyle}>
+              <div style={badgeIconStyle('#8b5cf6')}><FileText size={18} color="#c084fc" /></div>
+              <div>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0, color: '#ffffff' }}>
+                  Section C: Clinical Notes
+                </h2>
+                <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '2px 0 0 0' }}>
+                  Enter symptoms, clinical observations, medical history, or nursing notes (optional).
+                </p>
+              </div>
+            </div>
+
+            {/* File Upload for Notes */}
+            <div>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '7px 14px',
+                  borderRadius: 8,
+                  background: 'rgba(139, 92, 246, 0.12)',
+                  border: '1px solid rgba(139, 92, 246, 0.3)',
+                  color: '#c084fc',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Upload size={14} />
+                Upload Notes (.txt or .json)
+                <input
+                  type="file"
+                  accept=".txt, .json"
+                  onChange={handleNotesFileUpload}
+                  style={{ display: 'none' }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Upload Status message */}
+          {notesUploadMsg && (
+            <div style={{ padding: '8px 12px', borderRadius: 6, background: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(139, 92, 246, 0.3)', color: '#c084fc', fontSize: '0.82rem', marginBottom: 12 }}>
+              ✓ {notesUploadMsg}
+            </div>
+          )}
+
+          <textarea
+            value={clinicalText}
+            onChange={(e) => {
+              setClinicalText(e.target.value);
+              setIsSyntheticNote(false);
+            }}
+            placeholder="e.g., Patient is lethargic, febrile with shivering, productive cough with greenish sputum, burning dysuria, and worsening shortness of breath over the past 24 hours..."
+            rows={4}
+            style={{
+              width: '100%',
+              padding: '12px 14px',
+              borderRadius: 8,
+              border: '1px solid rgba(255,255,255,0.12)',
+              background: 'rgba(0,0,0,0.3)',
+              color: '#ffffff',
+              fontSize: '0.9rem',
+              lineHeight: 1.5,
+              resize: 'vertical',
+              boxSizing: 'border-box',
+              outline: 'none',
+              fontFamily: 'inherit',
+            }}
+          />
+
+          {/* Distinguish real user notes vs synthetic demo vignettes */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, fontSize: '0.78rem' }}>
+            <span style={{ color: '#64748b' }}>
+              {clinicalText.length > 0 ? `${clinicalText.length} characters` : 'No clinical notes provided'}
+            </span>
+            {clinicalText.length > 0 && isSyntheticNote && (
+              <span style={{ color: '#f59e0b', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Info size={13} />
+                Synthetic demonstration vignette (PhysioNet 2019 contains no raw EHR text)
+              </span>
+            )}
+            {clinicalText.length > 0 && !isSyntheticNote && (
+              <span style={{ color: '#34d399', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <CheckCircle2 size={13} />
+                User-provided clinical narrative
+              </span>
+            )}
+          </div>
+        </section>
+
+        {/* ================================================================= */}
+        {/* ONE PRIMARY ACTION BUTTON */}
+        {/* ================================================================= */}
+        <div style={{ margin: '32px 0 40px 0', textAlign: 'center' }}>
+          <button
+            type="button"
+            onClick={handlePredictPatientRisk}
+            disabled={loading}
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              padding: '16px 28px',
+              borderRadius: 12,
+              background: loading ? '#475569' : 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+              border: 'none',
+              color: '#ffffff',
+              fontSize: '1.08rem',
+              fontWeight: 800,
+              letterSpacing: '0.04em',
+              textTransform: 'uppercase',
+              cursor: loading ? 'not-allowed' : 'pointer',
+              boxShadow: '0 8px 24px rgba(37, 99, 235, 0.4)',
+              transition: 'all 0.2s ease',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 10,
+            }}
+          >
+            {loading ? (
+              <>
+                <RefreshCw size={20} className="animate-spin" />
+                <span>Evaluating Patient...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles size={20} />
+                <span>PREDICT PATIENT RISK</span>
+              </>
+            )}
+          </button>
+
+          {loading && loadingStep && (
+            <div style={{ marginTop: 12, fontSize: '0.85rem', color: '#93c5fd' }}>
+              {loadingStep}
             </div>
           )}
         </div>
 
-        {/* ============================================================
-            5. NORMALIZED PATIENT DATA SUMMARY & RUN CTA
-            ============================================================ */}
-        <div
-          style={{
-            background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 27, 75, 0.6))',
-            borderRadius: 18,
-            border: '1px solid rgba(59, 130, 246, 0.4)',
-            padding: 24,
-            marginBottom: 32,
-            boxShadow: '0 12px 36px rgba(0,0,0,0.45)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#ffffff' }}>
-                Normalized Patient Data Summary
-              </div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                Review structured physiological indicators and clinical text before triggering AI inference.
-              </div>
-            </div>
-
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              Target: <strong style={{ color: '#60a5fa' }}>Multimodal Fusion Head</strong>
-            </div>
-          </div>
-
-          {/* Quick Metrics Bar */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 20 }}>
-            <div style={statCardStyle}>
-              <div style={statLabelStyle}>Patient / Demographics</div>
-              <div style={statValueStyle}>{patientId || '—'} · {age || '—'}y ({gender}){patientTimestamp ? ` · Rec: ${patientTimestamp}` : ''}</div>
-            </div>
-
-            <div style={statCardStyle}>
-              <div style={statLabelStyle}>Heart Rate / Blood Pressure</div>
-              <div style={statValueStyle}>{heartRate || '—'} bpm · {bpSystolic || '—'}/{bpDiastolic || '—'}</div>
-            </div>
-
-            <div style={statCardStyle}>
-              <div style={statLabelStyle}>Oxygen / Resp Rate</div>
-              <div style={statValueStyle}>SpO₂ {spo2 || '—'}% · RR {respiratoryRate || '—'}/min</div>
-            </div>
-
-            <div style={statCardStyle}>
-              <div style={statLabelStyle}>Temperature / WBC</div>
-              <div style={statValueStyle}>{tempValue || '—'}°{tempUnit} · WBC {wbc || '—'}</div>
-            </div>
-
-            <div style={statCardStyle}>
-              <div style={statLabelStyle}>Lactate / Creatinine</div>
-              <div style={statValueStyle}>Lac {lactate || '—'} · Cr {creatinine || '—'}</div>
-            </div>
-          </div>
-
-          {/* Note Preview */}
-          <div
-            style={{
-              background: 'rgba(0,0,0,0.35)',
-              borderRadius: 10,
-              padding: '10px 14px',
-              fontSize: '0.86rem',
-              color: 'var(--text-secondary)',
-              marginBottom: 22,
-              border: '1px solid rgba(255,255,255,0.06)',
-            }}
-          >
-            <strong style={{ color: '#ffffff' }}>Note Preview:</strong>{' '}
-            {clinicalText && clinicalText.trim()
-              ? clinicalText.length > 140
-                ? clinicalText.slice(0, 140) + '...'
-                : clinicalText
-              : '<No clinical text provided: Zero-masking will be activated for text modality>'}
-          </div>
-
-          {/* ACTION BUTTON */}
-          <div style={{ textAlign: 'center' }}>
-            <button
-              onClick={handleRunAssessment}
-              disabled={loading}
-              style={{
-                background: loading ? 'rgba(59, 130, 246, 0.5)' : 'linear-gradient(135deg, #3b82f6, #06b6d4)',
-                color: '#ffffff',
-                border: 'none',
-                padding: '16px 48px',
-                borderRadius: 12,
-                fontSize: '1.1rem',
-                fontWeight: 800,
-                letterSpacing: '0.02em',
-                cursor: loading ? 'not-allowed' : 'pointer',
-                boxShadow: '0 0 28px rgba(59, 130, 246, 0.45)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 12,
-                transition: 'var(--transition)',
-              }}
-            >
-              {loading ? (
-                <>
-                  <RefreshCw size={22} className="spinner" style={{ animation: 'spin 1s linear infinite' }} />
-                  Running Risk Assessment...
-                </>
-              ) : (
-                <>
-                  <Activity size={22} />
-                  Run Risk Assessment
-                </>
-              )}
-            </button>
-
-            {loading && loadingStep && (
-              <div style={{ marginTop: 14, fontSize: '0.88rem', color: '#38bdf8', fontWeight: 600 }}>
-                {loadingStep}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ============================================================
-            6. RESULT SCREEN & EXPLAINABILITY (Rendered upon prediction)
-            ============================================================ */}
+        {/* ================================================================= */}
+        {/* SECTION 4: SIMPLIFIED RESULTS DISPLAY */}
+        {/* ================================================================= */}
         {result && (
-          <div
-            id="assessment-result"
-            style={{
-              background: 'var(--bg-surface)',
-              borderRadius: 20,
-              border: '1px solid rgba(59, 130, 246, 0.45)',
-              padding: 32,
-              marginTop: 24,
-              boxShadow: '0 20px 54px rgba(0,0,0,0.5)',
-              animation: 'fadeIn 0.5s ease-out',
-            }}
-          >
-            {/* Result Header */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 14,
-                borderBottom: '1px solid var(--border)',
-                paddingBottom: 20,
-                marginBottom: 26,
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '1.4rem', fontWeight: 900, color: '#fff' }}>
-                  Risk Assessment Result
-                </div>
-                <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: 3 }}>
-                  Evaluated at: <strong>{assessmentTimestamp}</strong> · Patient ID: <strong>{patientId}</strong>{patientTimestamp ? ` · Recorded: ${patientTimestamp}` : ''}
-                </div>
+          <div ref={resultsRef} style={{ animation: 'fadeIn 0.3s ease' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Stethoscope size={22} color="#60a5fa" />
+                <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
+                  Assessment Results
+                </h2>
               </div>
-
-              {/* Acuity Badge */}
-              {(() => {
-                const b = getRiskCategoryBadge(result.score);
-                return (
-                  <div
-                    style={{
-                      background: b.bg,
-                      color: b.color,
-                      border: `2px solid ${b.border}`,
-                      padding: '10px 22px',
-                      borderRadius: 12,
-                      fontWeight: 900,
-                      fontSize: '1.15rem',
-                      letterSpacing: '0.04em',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      boxShadow: `0 0 20px ${b.bg}`,
-                    }}
-                  >
-                    <AlertTriangle size={20} />
-                    {b.label}
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Score & Gauge Section */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                gap: 24,
-                marginBottom: 30,
-                alignItems: 'center',
-              }}
-            >
-              {/* Score Display Card */}
-              <div
-                style={{
-                  background: 'var(--bg-base)',
-                  borderRadius: 14,
-                  padding: 24,
-                  border: '1px solid var(--border)',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Calibrated Risk Probability
-                </div>
-                <div
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <span style={{ fontSize: '0.82rem', color: '#64748b' }}>
+                  Assessed: {assessmentTimestamp}
+                </span>
+                <button
+                  onClick={() => window.print()}
                   style={{
-                    fontSize: '3.6rem',
-                    fontWeight: 900,
-                    margin: '8px 0',
-                    color:
-                      result.score >= 0.35 ? '#ef4444' : result.score >= 0.15 ? '#eab308' : '#22c55e',
-                    fontFamily: 'monospace',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 12px',
+                    borderRadius: 6,
+                    background: 'rgba(255,255,255,0.05)',
+                    border: '1px solid rgba(255,255,255,0.12)',
+                    color: '#cbd5e1',
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
                   }}
                 >
-                  {(result.score * 100).toFixed(1)}%
-                </div>
-                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  Calibrated via Isotonic Regression on held-out ICU validation split
+                  <Printer size={14} />
+                  Print
+                </button>
+              </div>
+            </div>
+
+            {/* A. Risk Assessment Card */}
+            <div
+              style={{
+                borderRadius: 14,
+                padding: 24,
+                background:
+                  result.level === 'high'
+                    ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(15, 23, 42, 0.8))'
+                    : result.level === 'moderate'
+                    ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.15), rgba(15, 23, 42, 0.8))'
+                    : 'linear-gradient(135deg, rgba(34, 197, 94, 0.15), rgba(15, 23, 42, 0.8))',
+                border: `1px solid ${
+                  result.level === 'high' ? 'rgba(239, 68, 68, 0.45)' : result.level === 'moderate' ? 'rgba(234, 179, 8, 0.45)' : 'rgba(34, 197, 94, 0.45)'
+                }`,
+                marginBottom: 20,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+                <div>
+                  <div style={{ fontSize: '0.8rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
+                    Predicted Risk Category
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '2rem',
+                      fontWeight: 900,
+                      marginTop: 4,
+                      color: result.level === 'high' ? '#f87171' : result.level === 'moderate' ? '#facc15' : '#4ade80',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span>
+                      {result.level === 'high' ? 'HIGH RISK' : result.level === 'moderate' ? 'MODERATE RISK' : 'LOW RISK'}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.9rem',
+                        padding: '4px 10px',
+                        borderRadius: 9999,
+                        background: 'rgba(0,0,0,0.3)',
+                        border: '1px solid currentColor',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {(result.score * 100).toFixed(1)}% Probability
+                    </span>
+                  </div>
+
+                  {/* Independent Physiological Safety & Clinical Escalation Indicators */}
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {/* Physiological Safety Status */}
+                    {(() => {
+                      const safetyStatus = result.physiological_safety_status || result.safety_alert?.level || 'NORMAL';
+                      const isCrit = safetyStatus === 'CRITICAL';
+                      const isWarn = safetyStatus === 'WARNING';
+                      return (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            padding: '3px 10px',
+                            borderRadius: 6,
+                            background: isCrit ? 'rgba(239, 68, 68, 0.2)' : isWarn ? 'rgba(234, 179, 8, 0.2)' : 'rgba(34, 197, 94, 0.2)',
+                            color: isCrit ? '#f87171' : isWarn ? '#facc15' : '#4ade80',
+                            border: `1px solid ${isCrit ? 'rgba(239, 68, 68, 0.4)' : isWarn ? 'rgba(234, 179, 8, 0.4)' : 'rgba(34, 197, 94, 0.4)'}`,
+                          }}
+                        >
+                          <Activity size={13} />
+                          Physiological Safety: {safetyStatus}
+                        </span>
+                      );
+                    })()}
+
+                    {/* Clinical Escalation Urgency */}
+                    {(() => {
+                      const escalation = result.clinical_escalation || (result.level === 'high' ? 'URGENT' : result.level === 'moderate' ? 'TIMELY' : 'ROUTINE');
+                      const isUrg = escalation === 'URGENT';
+                      const isTime = escalation === 'TIMELY';
+                      return (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            padding: '3px 10px',
+                            borderRadius: 6,
+                            background: isUrg ? 'rgba(225, 29, 72, 0.2)' : isTime ? 'rgba(245, 158, 11, 0.2)' : 'rgba(59, 130, 246, 0.2)',
+                            color: isUrg ? '#fb7185' : isTime ? '#fbbf24' : '#60a5fa',
+                            border: `1px solid ${isUrg ? 'rgba(225, 29, 72, 0.4)' : isTime ? 'rgba(245, 158, 11, 0.4)' : 'rgba(59, 130, 246, 0.4)'}`,
+                          }}
+                        >
+                          <AlertTriangle size={13} />
+                          Clinical Escalation: {escalation}
+                        </span>
+                      );
+                    })()}
+                  </div>
+
+                  <div style={{ fontSize: '0.84rem', color: '#cbd5e1', marginTop: 8 }}>
+                    Calibrated statistical probability from multimodal ensemble (PhysioNet challenge ICU baseline: 7.27%).
+                  </div>
                 </div>
 
-                {/* Acuity Meter Bar */}
-                <div style={{ marginTop: 18 }}>
-                  <div style={{ height: 10, background: 'rgba(255,255,255,0.08)', borderRadius: 5, overflow: 'hidden', position: 'relative' }}>
+                {/* Visual Risk Indicator Bar */}
+                <div style={{ minWidth: 180, textAlign: 'right' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginBottom: 6 }}>
+                    Screening Thresholds: Low &lt; 15% · Mod 15–35% · High ≥ 35%
+                  </div>
+                  <div style={{ width: '100%', height: 10, borderRadius: 5, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
                     <div
                       style={{
+                        width: `${Math.min(100, Math.max(5, result.score * 100))}%`,
                         height: '100%',
-                        width: `${Math.min(100, Math.max(3, result.score * 100))}%`,
-                        background:
-                          result.score >= 0.35
-                            ? 'linear-gradient(90deg, #f97316, #ef4444)'
-                            : result.score >= 0.15
-                            ? 'linear-gradient(90deg, #eab308, #f59e0b)'
-                            : 'linear-gradient(90deg, #10b981, #22c55e)',
+                        background: result.level === 'high' ? '#ef4444' : result.level === 'moderate' ? '#eab308' : '#22c55e',
                         borderRadius: 5,
-                        transition: 'width 0.8s ease',
+                        transition: 'width 0.5s ease',
                       }}
                     />
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 6 }}>
-                    <span>0%</span>
-                    <span>Low (&lt;15%)</span>
-                    <span>Mod (15–35%)</span>
-                    <span>High (&ge;35%)</span>
-                    <span>100%</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Research Protocol Notice */}
-              <div
-                style={{
-                  background: 'var(--bg-base)',
-                  borderRadius: 14,
-                  padding: 24,
-                  border: '1px solid var(--border)',
-                }}
-              >
-                <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#fff', marginBottom: 8 }}>
-                  Operational Screening Thresholds
-                </div>
-                <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
-                  Acuity categorization: <strong>Low Risk (&lt;15%)</strong>, <strong>Moderate Risk (15%–35%)</strong>, and <strong>High Risk (&ge;35%)</strong>.
-                </p>
-
-                {/* Calibrated Interpretation Callout */}
-                {(() => {
-                  const scorePct = (result.score * 100).toFixed(1);
-                  const foldElev = ((result.score * 100) / 7.27).toFixed(1);
-                  const hasNotes = Boolean(
-                    result.modalities_used?.includes('clinical_text') ||
-                    (clinicalText && clinicalText.trim().length > 3)
-                  );
-                  return (
-                    <div style={{ marginTop: 12, padding: '10px 14px', background: 'rgba(234, 179, 8, 0.08)', borderRadius: 8, border: '1px solid rgba(234, 179, 8, 0.25)', fontSize: '0.82rem', color: '#fde047', lineHeight: 1.5 }}>
-                      <strong>Understanding Calibrated Acuity:</strong> Because background ICU sepsis prevalence is ~7.27%, this calibrated score of <strong>{scorePct}%</strong> represents a substantial <strong>{foldElev}× relative risk elevation over baseline population incidence</strong> ({hasNotes ? 'Multimodal: Vitals + Labs + Clinical Notes' : 'Structured Data Only: Vitals + Labs, Clinical Notes Omitted'}).
-                    </div>
-                  );
-                })()}
-
-                <div style={{ marginTop: 12, padding: '8px 12px', background: 'rgba(59, 130, 246, 0.08)', borderRadius: 8, border: '1px solid rgba(59, 130, 246, 0.2)', fontSize: '0.8rem', color: '#93c5fd' }}>
-                  <strong>Active Architecture:</strong> {result.model || 'FT-Transformer + ClinicalBERT Multimodal Cross-Attention'}
                 </div>
               </div>
             </div>
 
-            {/* ============================================================
-                EXPLAINABILITY: WHY DID THE MODEL PRODUCE THIS RESULT?
-                ============================================================ */}
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 26, marginBottom: 30 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-                <TrendingUp size={22} color="#38bdf8" />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 900, margin: 0, color: '#fff' }}>
-                  Why did the model produce this result?
-                </h3>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20 }}>
-                {/* Structured Data Factors (SHAP) */}
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '0.94rem', fontWeight: 800, color: '#fff', marginBottom: 4 }}>
-                    Structured Physiological Contributors (TreeSHAP)
+            {/* B. Predicted Disease / Condition */}
+            <div style={resultCardStyle}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+                <div>
+                  <div style={resultSectionTitleStyle}>
+                    <Stethoscope size={16} color="#60a5fa" />
+                    Suspected Clinical Condition
                   </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
-                    Exact mathematical feature attributions from the trained XGBoost booster:
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#ffffff', marginTop: 4 }}>
+                    {result.predicted_disease || 'Low Sepsis Risk Baseline'}
                   </div>
-
-                  {result.top_factors && result.top_factors.length > 0 ? (
-                    <ShapChart features={result.top_factors} textTokens={result.token_attributions || []} />
-                  ) : (
-                    <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                      No abnormal physiological deviation detected.
-                    </div>
-                  )}
-
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 10, lineHeight: 1.4 }}>
-                    Notice: Feature attributions represent mathematical model weights towards risk prediction; they do not imply direct biological causation.
+                  <div style={{ fontSize: '0.82rem', color: '#93c5fd', fontFamily: 'monospace', marginTop: 2 }}>
+                    ICD-10 Screening Code: {result.icd10_code || 'Z03.89'}
                   </div>
                 </div>
-
-                {/* Clinical Text Signals (ClinicalBERT) */}
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '0.94rem', fontWeight: 800, color: '#fff', marginBottom: 4 }}>
-                    {result.token_attributions && result.token_attributions.length > 0
-                      ? 'Clinical Text Linguistic Signals (Bio_ClinicalBERT)'
-                      : 'Submitted Clinical Note Preview'}
-                  </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
-                    {result.token_attributions && result.token_attributions.length > 0
-                      ? 'Attended linguistic tokens derived from Riemann-sum Integrated Gradients:'
-                      : 'Submitted clinical narrative (token-level attribution is not available for this assessment):'}
-                  </div>
-
-                  {clinicalText && clinicalText.trim() ? (
-                    <div>
-                      <div style={{ fontSize: '0.88rem', background: 'rgba(255,255,255,0.03)', padding: 14, borderRadius: 10, border: '1px solid var(--border)', lineHeight: 1.6 }}>
-                        {clinicalText}
-                      </div>
-
-                      {(!result.token_attributions || result.token_attributions.length === 0) && (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 8 }}>
-                          Notice: Token-level attribution was not computed for this run. The text above is displayed as a reference note preview and is not a model explanation.
-                        </div>
-                      )}
-
-                      {result.token_attributions && result.token_attributions.length > 0 && (
-                        <div style={{ marginTop: 14 }}>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 8 }}>
-                            Top Attended Tokens (Integrated Gradients):
-                          </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {result.token_attributions.slice(0, 15).map((tok, idx) => (
-                              <span
-                                key={idx}
-                                style={{
-                                  padding: '4px 10px',
-                                  borderRadius: 6,
-                                  fontSize: '0.8rem',
-                                  background: 'rgba(239, 68, 68, 0.15)',
-                                  color: '#f87171',
-                                  border: '1px solid rgba(239, 68, 68, 0.35)',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {tok.token?.replace('##', '')}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', padding: '16px 0' }}>
-                      No clinical notes provided for this patient. Modality-masking (`text_mask = 0`) was active; risk score was calculated exclusively from structured physiological vitals & labs.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* ============================================================
-                AI-GENERATED SBAR CLINICAL SUMMARY (2x2 Desktop Layout)
-                ============================================================ */}
-            {sbarReport && (
-              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 26, marginBottom: 26 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <FileText size={22} color="#a855f7" />
-                      <h3 style={{ fontSize: '1.2rem', fontWeight: 900, margin: 0, color: '#fff' }}>
-                        AI-Generated SBAR Clinical Handover Report
-                      </h3>
-                    </div>
-                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                      Generated from model outputs and submitted patient observations.
-                    </div>
-                  </div>
-
-                  {/* Copy SBAR Action Button */}
-                  <button
-                    onClick={handleCopySbar}
-                    style={{
-                      background: copiedSbar ? 'rgba(16, 185, 129, 0.2)' : 'rgba(59, 130, 246, 0.15)',
-                      color: copiedSbar ? '#34d399' : '#60a5fa',
-                      border: copiedSbar ? '1px solid #10b981' : '1px solid rgba(59, 130, 246, 0.35)',
-                      padding: '8px 16px',
-                      borderRadius: 8,
-                      fontSize: '0.86rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      transition: 'var(--transition)',
-                    }}
-                  >
-                    {copiedSbar ? (
-                      <>
-                        <Check size={16} />
-                        SBAR Copied!
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={16} />
-                        Copy SBAR Report
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* 2-by-2 Grid Layout for SBAR */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 18 }}>
-                  {/* S — Situation */}
-                  <div style={sbarCardStyle('#38bdf8')}>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#38bdf8', marginBottom: 8, letterSpacing: '0.04em' }}>
-                      S — SITUATION (What is happening?)
-                    </div>
-                    <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-                      {sbarReport.situation}
-                    </div>
-                  </div>
-
-                  {/* B — Background */}
-                  <div style={sbarCardStyle('#a855f7')}>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#a855f7', marginBottom: 8, letterSpacing: '0.04em' }}>
-                      B — BACKGROUND (What information do we have?)
-                    </div>
-                    <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-                      {sbarReport.background}
-                    </div>
-                  </div>
-
-                  {/* A — Assessment */}
-                  <div style={sbarCardStyle('#f59e0b')}>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#f59e0b', marginBottom: 8, letterSpacing: '0.04em' }}>
-                      A — ASSESSMENT (What does the screening indicate?)
-                    </div>
-                    <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-                      {sbarReport.assessment}
-                    </div>
-                  </div>
-
-                  {/* R — Recommendation */}
-                  <div style={sbarCardStyle('#10b981')}>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#10b981', marginBottom: 8, letterSpacing: '0.04em' }}>
-                      R — RECOMMENDATION (What should happen next?)
-                    </div>
-                    <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-                      {sbarReport.recommendation}
-                    </div>
-                  </div>
-                </div>
-
-                {/* WHAT DOES THIS REPORT MEAN? (Plain-English Explainer for Patients and Family) */}
                 <div
                   style={{
-                    marginTop: 22,
-                    background: 'rgba(30, 41, 59, 0.7)',
-                    borderRadius: 14,
-                    border: '1px solid rgba(148, 163, 184, 0.25)',
-                    padding: 22,
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    background: 'rgba(59, 130, 246, 0.12)',
+                    border: '1px solid rgba(59, 130, 246, 0.3)',
+                    color: '#60a5fa',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-                    <Info size={20} color="#38bdf8" />
-                    <h4 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
-                      What does this report mean?
-                    </h4>
+                  Screening Consideration Only
+                </div>
+              </div>
+              <p style={{ fontSize: '0.88rem', color: '#cbd5e1', margin: '8px 0 0 0', lineHeight: 1.5 }}>
+                {result.clinical_interpretation || 'Patient vital signs and core laboratory values remain near expected screening baseline.'}
+              </p>
+              {clinicalText && (
+                <div style={{ marginTop: 10, padding: '8px 12px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', fontSize: '0.82rem', color: '#cbd5e1' }}>
+                  <span style={{ color: '#94a3b8' }}>Submitted Clinical Note:</span> "{clinicalText}"
+                  {result.suspected_focus && (
+                    <span style={{ marginLeft: 8, color: '#60a5fa', fontWeight: 600 }}>
+                      (Inferred Focus: {result.suspected_focus})
+                    </span>
+                  )}
+                </div>
+              )}
+              <div style={{ marginTop: 10, fontSize: '0.76rem', color: '#94a3b8', fontStyle: 'italic' }}>
+                Note: This screening estimate is for decision support only. Definitive Sepsis-3 diagnosis requires licensed clinical examination, blood cultures, and complete hospital evaluation.
+              </div>
+            </div>
+
+            {/* C. Why This Prediction? (Contributing Factors) */}
+            <div style={resultCardStyle}>
+              <div style={resultSectionTitleStyle}>
+                <Sparkles size={16} color="#38bdf8" />
+                Why This Prediction? (Key Contributing Factors)
+              </div>
+              {result.top_factors && result.top_factors.length > 0 ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginTop: 12 }}>
+                  {result.top_factors.slice(0, 5).map((factor, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 8,
+                        background: 'rgba(0,0,0,0.25)',
+                        border: '1px solid rgba(255,255,255,0.06)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#f1f5f9' }}>
+                          {factor.feature}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+                          Value: {factor.value !== undefined ? factor.value : 'Recorded'}
+                        </div>
+                      </div>
+                      {factor.contribution !== undefined && (
+                        <span
+                          style={{
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            padding: '3px 8px',
+                            borderRadius: 4,
+                            background: factor.contribution > 0 ? 'rgba(239, 68, 68, 0.15)' : 'rgba(34, 197, 94, 0.15)',
+                            border: `1px solid ${factor.contribution > 0 ? 'rgba(239, 68, 68, 0.3)' : 'rgba(34, 197, 94, 0.3)'}`,
+                            color: factor.contribution > 0 ? '#f87171' : '#4ade80',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {factor.contribution > 0
+                            ? `+${factor.contribution.toFixed(2)} (Elevates Risk)`
+                            : `${factor.contribution.toFixed(2)} (Protective)`}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.88rem', color: '#94a3b8', marginTop: 8 }}>
+                  Model feature explanation unavailable for this assessment.
+                </div>
+              )}
+            </div>
+
+            {/* D. Safety Warning (Only when applicable: CRITICAL or WARNING) */}
+            {result.safety_alert && result.safety_alert.level !== 'NORMAL' && (
+              <div
+                style={{
+                  borderRadius: 12,
+                  padding: 18,
+                  marginBottom: 20,
+                  background:
+                    result.safety_alert.level === 'CRITICAL'
+                      ? 'rgba(239, 68, 68, 0.12)'
+                      : 'rgba(234, 179, 8, 0.12)',
+                  border: `1px solid ${
+                    result.safety_alert.level === 'CRITICAL' ? 'rgba(239, 68, 68, 0.45)' : 'rgba(234, 179, 8, 0.45)'
+                  }`,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                  <ShieldAlert size={20} color={result.safety_alert.level === 'CRITICAL' ? '#f87171' : '#facc15'} />
+                  <strong style={{ fontSize: '0.98rem', color: result.safety_alert.level === 'CRITICAL' ? '#f87171' : '#facc15' }}>
+                    {result.safety_alert.title || 'Independent Clinical Safety Warning'}
+                  </strong>
+                </div>
+
+                {result.safety_alert.triggered_indicators && result.safety_alert.triggered_indicators.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                    {result.safety_alert.triggered_indicators.map((ind, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          fontSize: '0.76rem',
+                          padding: '3px 8px',
+                          borderRadius: 4,
+                          background: 'rgba(0,0,0,0.3)',
+                          border: '1px solid rgba(255,255,255,0.1)',
+                          color: '#fff',
+                        }}
+                      >
+                        ⚠ {ind}
+                      </span>
+                    ))}
                   </div>
+                )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
-                    <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: 14, borderRadius: 10, border: '1px solid rgba(255,255,255,0.05)' }}>
-                      <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#38bdf8', marginBottom: 4 }}>
-                        1. AI-Assisted Screening Alert
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                        This is an automated screening calculation to help doctors and patients identify subtle signs of physical stress early.
-                      </div>
-                    </div>
-
-                    <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: 14, borderRadius: 10, border: '1px solid rgba(255,255,255,0.05)' }}>
-                      <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#f59e0b', marginBottom: 4 }}>
-                        2. Not a Confirmed Diagnosis
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                        This tool cannot diagnose sepsis or any medical condition. Only a qualified doctor or healthcare team can make a medical diagnosis.
-                      </div>
-                    </div>
-
-                    <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: 14, borderRadius: 10, border: '1px solid rgba(255,255,255,0.05)' }}>
-                      <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#a855f7', marginBottom: 4 }}>
-                        3. Needs Doctor Interpretation
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                        A healthcare professional must interpret this result alongside your actual physical symptoms, vital trends, and medical history.
-                      </div>
-                    </div>
-
-                    <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: 14, borderRadius: 10, border: '1px solid rgba(255,255,255,0.05)' }}>
-                      <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#10b981', marginBottom: 4 }}>
-                        4. Low Score Is Not an Absolute Guarantee
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                        A low score does not guarantee you are free from infection. If you feel noticeably unwell or your symptoms worsen, seek medical care right away.
-                      </div>
-                    </div>
-                  </div>
+                <p style={{ fontSize: '0.86rem', color: '#cbd5e1', margin: '0 0 6px 0', lineHeight: 1.5 }}>
+                  {result.safety_alert.rationale}
+                </p>
+                <div style={{ fontSize: '0.82rem', color: '#fca5a5', fontWeight: 600 }}>
+                  Recommended Action: {result.safety_alert.escalation_advice}
                 </div>
               </div>
             )}
 
-            {/* SAFETY DISCLAIMER */}
-            <div
-              style={{
-                marginTop: 24,
-                padding: '14px 20px',
-                borderRadius: 12,
-                background: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 14,
-              }}
-            >
-              <ShieldAlert size={22} color="#94a3b8" />
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                <strong style={{ color: '#ffffff' }}>Investigational Research Notice:</strong> HealthGuard AI is an investigational screening prototype for research and college project demonstration. It has not been clinically validated and does not replace professional clinical judgment. Predictive scores and attributions reflect statistical patterns in hospital data and do not constitute a medical diagnosis or treatment prescription.
+            {/* E. VIEW PRECAUTIONS Action & Clinical Precautions Panel */}
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ display: 'flex', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPrecautions((prev) => !prev)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '12px 28px',
+                    borderRadius: 10,
+                    background: showPrecautions
+                      ? 'rgba(59, 130, 246, 0.25)'
+                      : 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                    border: showPrecautions
+                      ? '1px solid #3b82f6'
+                      : '1px solid rgba(255,255,255,0.15)',
+                    color: '#ffffff',
+                    fontSize: '0.96rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
+                    transition: 'all 0.18s ease',
+                  }}
+                >
+                  <ShieldCheck size={18} color="#60a5fa" />
+                  <span>{showPrecautions ? 'HIDE PRECAUTIONS' : 'VIEW PRECAUTIONS'}</span>
+                  {showPrecautions ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                </button>
               </div>
+
+              {/* Dynamic Precautions Grounded in Sepsis Risk Category */}
+              {showPrecautions && (
+                <div
+                  style={{
+                    marginTop: 16,
+                    borderRadius: 12,
+                    padding: 22,
+                    background: (result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).bg,
+                    border: `1px solid ${(result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).border}`,
+                    animation: 'fadeIn 0.2s ease',
+                  }}
+                >
+                  {/* Physiological Instability Override Alert Banner if Critical */}
+                  {result.safety_alert?.level === 'CRITICAL' && (
+                    <div
+                      style={{
+                        padding: '12px 16px',
+                        borderRadius: 8,
+                        background: 'rgba(239, 68, 68, 0.25)',
+                        border: '1px solid rgba(239, 68, 68, 0.6)',
+                        color: '#fca5a5',
+                        marginBottom: 16,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        fontSize: '0.88rem',
+                      }}
+                    >
+                      <AlertTriangle size={20} color="#f87171" style={{ flexShrink: 0 }} />
+                      <div>
+                        <strong style={{ color: '#ffffff' }}>CRITICAL PHYSIOLOGICAL INSTABILITY OVERRIDE:</strong>{' '}
+                        While the statistical model probability ({((result.score || 0) * 100).toFixed(1)}%) categorizes baseline risk as{' '}
+                        <strong style={{ textTransform: 'uppercase' }}>{result.level}</strong>, the patient exhibits severe physiological shock/instability. 
+                        <strong> Urgent clinical escalation and high-risk emergency precautions take immediate precedence.</strong>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <ListChecks size={20} color={(result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).color} />
+                      <strong style={{ fontSize: '1.08rem', color: '#ffffff' }}>
+                        {(result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).title}
+                      </strong>
+                    </div>
+                    <span
+                      style={{
+                        padding: '4px 12px',
+                        borderRadius: 6,
+                        background: 'rgba(0,0,0,0.3)',
+                        border: `1px solid ${(result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).color}`,
+                        color: (result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).color,
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        letterSpacing: '0.04em',
+                      }}
+                    >
+                      {(result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).badge}
+                    </span>
+                  </div>
+
+                  <ul style={{ margin: '0 0 16px 0', paddingLeft: 22, display: 'flex', flexDirection: 'column', gap: 9 }}>
+                    {(result.safety_alert?.level === 'CRITICAL' ? CLINICAL_PRECAUTIONS.high : (CLINICAL_PRECAUTIONS[result.level] || CLINICAL_PRECAUTIONS.low)).items.map((prec, i) => (
+                      <li key={i} style={{ fontSize: '0.92rem', color: '#f1f5f9', lineHeight: 1.5 }}>
+                        {prec}
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: 8,
+                      background: 'rgba(0,0,0,0.28)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      fontSize: '0.78rem',
+                      color: '#94a3b8',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <strong>Educational Disclaimer:</strong> These are general educational precautions, not prescriptions or automatic treatment instructions. Clinical judgment and institutional emergency/sepsis protocols must always take immediate precedence.
+                  </div>
+                </div>
+              )}
             </div>
+
+            {/* Persistence Confirmation & History Link */}
+            {savedConsultationId && (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  borderRadius: 10,
+                  background: 'rgba(34, 197, 94, 0.08)',
+                  border: '1px solid rgba(34, 197, 94, 0.25)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <CheckCircle2 size={16} color="#34d399" />
+                  <span style={{ fontSize: '0.84rem', color: '#94a3b8' }}>
+                    Assessment permanently saved to database (Consultation ID: <code style={{ color: '#60a5fa' }}>{savedConsultationId.slice(-8)}</code>)
+                  </span>
+                </div>
+                <Link
+                  to="/history"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 14px',
+                    borderRadius: 6,
+                    background: 'rgba(59, 130, 246, 0.15)',
+                    border: '1px solid rgba(59, 130, 246, 0.35)',
+                    color: '#60a5fa',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                  }}
+                >
+                  <History size={14} />
+                  View in Assessment History
+                </Link>
+              </div>
+            )}
           </div>
         )}
       </main>
@@ -1625,36 +1646,39 @@ Notice: HealthGuard AI is an investigational AI prototype for education and rese
   );
 }
 
-// ----------------------------------------------------
-// COMPONENT STYLES
-// ----------------------------------------------------
+// -------------------------------------------------------------------------
+// STYLES
+// -------------------------------------------------------------------------
 const cardStyle = {
-  background: 'var(--bg-surface)',
-  borderRadius: 16,
-  border: '1px solid var(--border)',
-  padding: 22,
-};
-
-const subCardStyle = {
-  background: 'var(--bg-base)',
+  background: 'rgba(15, 23, 42, 0.65)',
+  border: '1px solid rgba(255, 255, 255, 0.08)',
   borderRadius: 12,
   padding: 20,
-  border: '1px solid var(--border)',
+  marginBottom: 20,
 };
 
-const sbarCardStyle = (borderColor) => ({
-  background: 'var(--bg-base)',
-  borderRadius: 12,
-  padding: 20,
-  border: '1px solid var(--border)',
-  borderLeft: `4px solid ${borderColor}`,
+const sectionHeaderStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+};
+
+const badgeIconStyle = (color) => ({
+  width: 32,
+  height: 32,
+  borderRadius: 8,
+  background: `${color}1a`,
+  border: `1px solid ${color}40`,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
 });
 
 const labelStyle = {
-  fontSize: '0.82rem',
-  fontWeight: 600,
-  color: 'var(--text-secondary)',
   display: 'block',
+  fontSize: '0.8rem',
+  fontWeight: 600,
+  color: '#cbd5e1',
   marginBottom: 6,
 };
 
@@ -1662,71 +1686,37 @@ const inputStyle = (hasError) => ({
   width: '100%',
   padding: '9px 12px',
   borderRadius: 8,
-  background: 'var(--bg-base)',
-  border: hasError ? '1px solid #ef4444' : '1px solid var(--border)',
+  border: hasError ? '1px solid #ef4444' : '1px solid rgba(255, 255, 255, 0.12)',
+  background: 'rgba(0, 0, 0, 0.3)',
   color: '#ffffff',
-  fontSize: '0.9rem',
+  fontSize: '0.88rem',
+  boxSizing: 'border-box',
+  outline: 'none',
+  transition: 'border-color 0.15s ease',
 });
 
-const errorStyle = {
-  fontSize: '0.78rem',
+const errorTextStyle = {
+  display: 'block',
+  fontSize: '0.74rem',
   color: '#f87171',
   marginTop: 4,
 };
 
-const toggleContainerStyle = {
-  display: 'flex',
-  background: 'var(--bg-base)',
-  borderRadius: 8,
-  padding: 3,
-  border: '1px solid var(--border)',
-};
-
-const toggleButtonStyle = (isActive) => ({
-  padding: '5px 12px',
-  borderRadius: 6,
-  fontSize: '0.78rem',
-  background: isActive ? 'var(--primary)' : 'transparent',
-  color: isActive ? '#fff' : 'var(--text-secondary)',
-  border: 'none',
-  cursor: 'pointer',
-  fontWeight: 600,
-});
-
-const unitButtonStyle = (isActive) => ({
-  background: isActive ? 'var(--primary)' : 'transparent',
-  color: '#fff',
-  border: 'none',
-  fontSize: '0.74rem',
-  borderRadius: 4,
-  padding: '2px 6px',
-  cursor: 'pointer',
-  fontWeight: 600,
-});
-
-const uploadBoxStyle = {
-  border: '2px dashed var(--border)',
+const resultCardStyle = {
+  background: 'rgba(15, 23, 42, 0.6)',
+  border: '1px solid rgba(255, 255, 255, 0.08)',
   borderRadius: 12,
-  padding: 20,
-  textAlign: 'center',
-  background: 'var(--bg-base)',
+  padding: 18,
+  marginBottom: 16,
 };
 
-const statCardStyle = {
-  background: 'var(--bg-surface)',
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid var(--border)',
-};
-
-const statLabelStyle = {
-  fontSize: '0.76rem',
-  color: 'var(--text-muted)',
-};
-
-const statValueStyle = {
-  fontSize: '0.94rem',
+const resultSectionTitleStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  fontSize: '0.84rem',
   fontWeight: 700,
-  color: '#ffffff',
-  marginTop: 3,
+  color: '#94a3b8',
+  textTransform: 'uppercase',
+  letterSpacing: '0.04em',
 };

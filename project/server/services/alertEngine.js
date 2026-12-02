@@ -134,17 +134,19 @@ const evaluateAndAlert = async ({ patientId, consultationId, riskScore, shapFact
  * Schedule alert escalation if not acknowledged in time
  */
 const scheduleEscalation = (alertId) => {
-  setTimeout(async () => {
+  const timer = setTimeout(async () => {
     try {
       const alert = await Alert.findById(alertId).populate('patientId', 'name');
       if (alert && !alert.acknowledged) {
+        alert.severity = 'critical';
+        alert.message = `[ESCALATED] ` + alert.message;
         alert.escalated = true;
         alert.escalatedAt = new Date();
         await alert.save();
 
         await AuditLog.create({
           event: 'alert_escalated',
-          patientId: alert.patientId._id || alert.patientId,
+          patientId: alert.patientId?._id || alert.patientId,
           consultationId: alert.consultationId,
           details: { alertId: alert._id, reason: 'Not acknowledged within timeout' },
         });
@@ -164,6 +166,10 @@ const scheduleEscalation = (alertId) => {
       console.error('Escalation check failed:', error.message);
     }
   }, ESCALATION_TIMEOUT_MS);
+
+  if (timer && timer.unref) {
+    timer.unref();
+  }
 };
 
 module.exports = { evaluateAndAlert, setSocketIO, THRESHOLDS };

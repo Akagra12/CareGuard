@@ -106,7 +106,7 @@ def heuristic_explanation(feat_dict: dict) -> list:
 
 
 @router.post("/shap", response_model=ShapExplanation)
-async def get_shap_explanation(request: PredictRequest):
+def get_shap_explanation(request: PredictRequest):
     """
     Computes evidence-grounded model feature attribution:
     - Tabular indicators: TreeSHAP (XGBoost)
