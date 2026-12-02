@@ -1,8 +1,0 @@
-# Requirements for CSET343 Lab Assignment 4
-# Logistic Regression - Breast Cancer Wisconsin Dataset
-
-pandas
-numpy
-matplotlib
-seaborn
-scikit-learn
